@@ -21,7 +21,7 @@ export class View {
   /** カメラの向き。操作の向きも、これに合わせて回す */ yaw = 0;
   attract = false; show: ReplayPlayer | null = null; private shown: ReplayPlayer | null = null; private rl = new THREE.Vector3(); private rp = new THREE.Vector3(); /** 歓声の盛り上がり */ cheer = 0; /** パスの相手 */ target = -1;
   constructor(canvas: HTMLCanvasElement) {
-    this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: location.pathname.includes('look'), powerPreference: 'high-performance' }); this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.PCFShadowMap; this.gl.toneMapping = THREE.NoToneMapping;
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.PCFShadowMap; this.gl.toneMapping = THREE.NoToneMapping;
     const c = this.sun.shadow.camera; c.left = -19; c.right = 19; c.top = 13; c.bottom = -13; c.near = 5; c.far = 60; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.02; this.sun.shadow.intensity = 0.55; this.sun.position.set(3, 26, 5);
     this.scene.add(this.hemi, this.sun, this.sun.target);
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d')!; g.fillStyle = '#e2702a'; g.fillRect(0, 0, 256, 128); g.fillStyle = 'rgb(120 50 10 / .35)'; for (let i = 0; i < 900; i++) g.fillRect((i * 97) % 256, (i * 57) % 128, 1, 1);

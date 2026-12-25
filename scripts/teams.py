@@ -47,15 +47,16 @@ SHAPE = {1: [-4, 2, 3, 4, 9, 9, 0, 5, -28, -22, 8, -2, 4], 2: [-1, 3, 5, 4, 1, 4
 def base(o, pos, key): return {k: o + d + (h(key, k) % 9) - 4 for k, d in zip(KEYS, SHAPE[pos])}
 # 主な選手の、髪型・ひげ・肌の色などのおおまかな特徴（写真は使わない）
 LOOKS = {}
+lkey = lambda k: re.sub(r'\s', '', k) if re.search('[ぁ-ヶ一-龥]', k) else unicodedata.normalize('NFKD', k).encode('ascii', 'ignore').decode().lower()
 if os.path.exists(f'{R}/private/looks.txt'):
     for l in open(f'{R}/private/looks.txt', encoding='utf8'):
-        if '=' in l and l[0] != '#': k, v = l.rsplit('=', 1); LOOKS[unicodedata.normalize('NFKD', k).encode('ascii', 'ignore').decode().lower()] = (v.strip().split(',') + ['', ''])[:6]
+        if '=' in l and l[0] != '#': k, v = l.rsplit('=', 1); LOOKS[lkey(k)] = (v.strip().split(',') + ['', '', ''])[:7]
 used = set()
 def pack(no, name, pos, cm, r, key, jp):
     s = [0, 0, 1, 1, 2] if jp else [1, 2, 3, 4, 4, 3, 4, 2]
     d = dict(no=no, name=name, pos=pos, cm=cm, r=[clamp(r[k]) for k in KEYS], skin=s[h(key, 'skin') % len(s)], hair=h(key, 'hair') % 6)
-    if key in LOOKS:
-        used.add(key); sk, st, be, ba, hc, fa = LOOKS[key]; d['skin'] = int(sk); d['hair'] = int(hc or 0); d['look'] = [int(st), float(be), int(ba), int(fa or 0)]  # 髪型、ひげ、ヘアバンド、輪郭
+    if (lk := lkey(key)) in LOOKS:
+        used.add(lk); sk, st, be, ba, hc, fa, ht = LOOKS[lk]; d['cm'] = int(ht or cm); d['skin'] = int(sk); d['hair'] = int(hc or 0); d['look'] = [int(st), float(be), int(ba), int(fa or 0)]  # 髪型、ひげ、ヘアバンド、輪郭
     return d
 def label(p): return ['PG', 'SG', 'SF', 'PF', 'C'][p - 1]
 

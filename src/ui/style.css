@@ -202,7 +202,7 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 #hud:has(.mode) .me { display: none; }
 .menu.wide { grid-template-columns: 1fr 1fr; width: min(620px, 100%); }
 .opts { gap: 10px 22px; } .opts > .row { gap: 8px; flex-wrap: nowrap; } .opts .lab { min-width: 0; } .opts .btn { min-width: 58px; padding-inline: 14px; }
-@container (max-height: 480px) { .title .menu { grid-template-columns: 1fr 1fr; width: min(400px, 50cqw); } .opts .btn { min-width: 46px; padding-inline: 11px; white-space: nowrap; } .opts { gap: 8px 14px; } .menu.wide { grid-template-columns: 1fr 1fr; } }
+@container (max-height: 480px) { .tcard strong { font-size: 15px; } .title .menu { grid-template-columns: 1fr 1fr; width: min(400px, 50cqw); } .opts .btn { min-width: 46px; padding-inline: 11px; white-space: nowrap; } .opts { gap: 8px 14px; } .menu.wide { grid-template-columns: 1fr 1fr; } }
 #touch.nohint .t-hint, #touch.nohint .t-gk { display: none; }
 
 /* 国旗 */
@@ -269,7 +269,7 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 .recs { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px 26px; } .recs div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgb(255 255 255 / .2); padding: 5px 0; } .recs b { font-size: 17px; }
 .hist { display: grid; grid-template-columns: 11em 8em 1fr auto; gap: 10px; padding: 4px 0; border-top: 1px solid rgb(255 255 255 / .16); font-size: 14px; }
 .slot { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid rgb(255 255 255 / .2); } .slot > span { flex: 1; font-size: 13px; line-height: 1.4; } .slot b { white-space: nowrap; } .slot + .row { margin-top: 12px; } .msg { min-height: 1.5em; margin: 8px 0 0; color: var(--sun); font-size: 14px; } .body > .note { margin-bottom: 8px; }
-@container (max-height: 480px) { .head h2 { font-size: 20px !important; } .head .btn { min-width: 0; padding: 4px 12px; font-size: 14px; white-space: nowrap; } .nextm { font-size: 14px; } .nextm em { font-size: 13px; } .comp { gap: 6px; } .tabs .btn { min-height: 36px; font-size: 13px; } .nats { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 6px 10px; } }
+@container (max-height: 480px) { .tcard strong { font-size: 15px; } .head h2 { font-size: 20px !important; } .head .btn { min-width: 0; padding: 4px 12px; font-size: 14px; white-space: nowrap; } .nextm { font-size: 14px; } .nextm em { font-size: 13px; } .comp { gap: 6px; } .tabs .btn { min-height: 36px; font-size: 13px; } .nats { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 6px 10px; } }
 @container (min-height: 481px) { .title .menu { grid-template-columns: 1fr 1fr; width: 520px; max-width: 100%; } }
 
 /* 必殺シュートのゲージ：得点板の国名の下 */
@@ -323,14 +323,14 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 }
 .more .btn small { display: block; font-size: 13px; font-weight: 700; line-height: 1.3; opacity: .85; } .more .btn { min-height: 58px; }
 .notes span { display: inline-block; }
-@container (max-height: 480px) { .slim .stats div { font-size: 13px; line-height: 1.35; } .slim .stats div > span:nth-child(2) { font-size: 12px; } .slim .scorers { font-size: 13px; line-height: 1.3; max-height: 3.9em; overflow: auto; } .slim .score { font-size: 18px; } .slim .score b { font-size: 36px; } .more .btn { min-height: 62px; } .over:has(.slim) { gap: 5px; } }
+@container (max-height: 480px) { .tcard strong { font-size: 15px; } .slim .stats div { font-size: 13px; line-height: 1.35; } .slim .stats div > span:nth-child(2) { font-size: 12px; } .slim .scorers { font-size: 13px; line-height: 1.3; max-height: 3.9em; overflow: auto; } .slim .score { font-size: 18px; } .slim .score b { font-size: 36px; } .more .btn { min-height: 62px; } .over:has(.slim) { gap: 5px; } }
 
 /* オンライン対戦 */
 #net { position: absolute; top: 26%; left: 50%; translate: -50% 0; background: rgb(10 20 56 / .88); color: #fff; padding: 9px 20px; font-weight: 800; font-size: 16px; white-space: nowrap; pointer-events: none; }
 .code { display: flex; gap: 8px; } .code i { font: 900 clamp(30px, 5cqw, 46px)/1 Arial, Helvetica, sans-serif; width: 1.25em; height: 1.45em; display: grid; place-items: center; background: #fff; color: var(--ink); font-variant-numeric: tabular-nums; user-select: text; -webkit-user-select: text; }
 .tenkey { display: grid; grid-template-columns: repeat(3, 96px); gap: 8px 12px; } .tenkey .btn { min-width: 0; justify-content: center; } .notes.warn { color: var(--sun); font-weight: 800; }
 .lobby .head { display: flex; align-items: baseline; gap: 16px; } .lobby .head .grow { font-size: 14px; text-align: right; } .side:disabled { cursor: default; color: #fff; opacity: 1; } .online .conf p { max-width: 46em; } .lobby .note { font-size: 14px; margin: 0; }
-@container (max-height: 480px) { .codein { gap: 8px; } .codein .code i { font-size: 28px; } .tenkey { grid-template-columns: repeat(6, 74px); gap: 8px 10px; } .online { gap: 9px; } .online .conf p { font-size: 13px; } }
+@container (max-height: 480px) { .tcard strong { font-size: 15px; } .codein { gap: 8px; } .codein .code i { font-size: 28px; } .tenkey { grid-template-columns: repeat(6, 74px); gap: 8px 10px; } .online { gap: 9px; } .online .conf p { font-size: 13px; } }
 
 /* ───── バスケットボール用 ───── */
 :root { --navy: #14203f; --deep: #0b1226; --hot: #e8521f; }
@@ -344,8 +344,8 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 .tside { display: flex; align-items: center; gap: clamp(6px, 1.4cqw, 20px); min-width: 0; } .tside.s-you { flex-direction: row-reverse; }
 .tcard, .kitb { font: inherit; border: 0; color: #fff; cursor: pointer; outline: none; }
 .tcard { flex: 1; min-width: 0; background: linear-gradient(160deg, color-mix(in oklab, var(--c), #0b1226 42%), #0f1830); border-top: 6px solid var(--c); padding: clamp(8px, 2cqh, 20px) clamp(10px, 1.6cqw, 22px); display: grid; gap: clamp(4px, 1.2cqh, 12px); text-align: left; }
-.tcard small { font-size: 13px; opacity: .85; } .tcard .in { display: flex; align-items: center; gap: 14px; } .tcard .crest { width: clamp(60px, 9cqw, 124px); height: auto; } .tcard strong { font-size: clamp(16px, 2.1cqw, 28px); line-height: 1.2; } .tcard em { font-style: normal; font-weight: 900; color: var(--sun); }
-.tcard .bars > span { translate: none; grid-template-columns: 5.6em 1fr; font-size: clamp(12px, 1.15cqw, 15px); } .tcard .bars { max-width: none; }
+.tcard small { font-size: 13px; opacity: .85; } .tcard .in { display: flex; align-items: center; gap: 14px; } .tcard .crest { width: clamp(60px, 9cqw, 124px); height: auto; } .tcard strong { font-size: clamp(15px, 1.75cqw, 25px); line-height: 1.2; white-space: nowrap; } .tcard em { font-style: normal; font-weight: 900; color: var(--sun); }
+.tcard .bars > span { translate: none; grid-template-columns: 5.6em 1fr; font-size: clamp(12px, 1.15cqw, 15px); } .tcard .bars { max-width: none; } .tcard { min-height: 100%; } .tside { align-self: center; }
 .tcard .bars i::after { box-shadow: none; background: var(--sun); }
 .kitb { background: none; display: grid; justify-items: center; gap: 4px; font-weight: 900; padding: 6px; } .kit { width: clamp(52px, 8.4cqw, 124px); height: auto; display: block; }
 .tcard.focus, .tcard:hover, .kitb.focus, .kitb:hover { box-shadow: 0 0 0 4px var(--sun); }
@@ -368,4 +368,4 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 .t-lob { background: #1c5fd0; } .t-move { background: #0d8a5f; } #touch > .t-zoom { pointer-events: auto; right: max(14px, var(--sr)); top: calc(max(10px, var(--st)) + 52px); width: 48px; height: 40px; display: grid; place-items: center; font-weight: 900; font-size: 20px; background: rgb(10 23 64 / .6); } #touch > .t-zoom.z2 { top: calc(max(10px, var(--st)) + 96px); } #touch.edit > .t-zoom { display: none; }
 #hud.touch .me { top: auto; bottom: max(8px, var(--sb)); left: 50%; translate: -50% 0; opacity: .85; }
 .pausem .menu { width: min(340px, 100%); } .pausem .vol { width: min(440px, 100%); }
-@container (max-height: 480px) { .bug .tm, .bug .tm.r, .bug .time { height: 34px; } .bug .tm b { font-size: 21px; } .bug .time b { font-size: 17px; } .sclock { font-size: 17px; } .bsetup { gap: 6px; } .bsetup .btn { min-height: 38px; } .tcard { padding: 6px 12px; } .tcard .crest { width: 56px; } .kit { width: 58px; } .tcard .bars > span { line-height: 1.25; } .boxs table { font-size: 12.500px; } .boxs td, .boxs th { padding: 2px 7px; } .stats2 { gap: 5px; } .stats2 h2 { font-size: 20px; } .lines { font-size: 13px; } .lines td b { font-size: 18px; } .lines td, .lines th { padding-block: 1px; } .timing { font-size: 16px; } .howto p { font-size: 14px; line-height: 1.6; } .opts .lab { font-size: 13px; } .mvp { font-size: 13px; } }
+@container (max-height: 480px) { .tcard strong { font-size: 15px; } .bug .tm, .bug .tm.r, .bug .time { height: 34px; } .bug .tm b { font-size: 21px; } .bug .time b { font-size: 17px; } .sclock { font-size: 17px; } .bsetup { gap: 6px; } .bsetup .btn { min-height: 38px; } .tcard { padding: 6px 12px; } .tcard .crest { width: 56px; } .kit { width: 58px; } .tcard .bars > span { line-height: 1.25; } .boxs table { font-size: 12.500px; } .boxs td, .boxs th { padding: 2px 7px; } .stats2 { gap: 5px; } .stats2 h2 { font-size: 20px; } .lines { font-size: 13px; } .lines td b { font-size: 18px; } .lines td, .lines th { padding-block: 1px; } .timing { font-size: 16px; } .howto p { font-size: 14px; line-height: 1.6; } .opts .lab { font-size: 13px; } .mvp { font-size: 13px; } }

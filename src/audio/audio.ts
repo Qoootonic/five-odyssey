@@ -12,7 +12,6 @@ import bankUrl from './assets/odyssey.sf3?url';
 import { loadBank, storeBank } from './bank.ts';
 import { synth, type Sfx } from './sfx.ts';
 
-declare const __SW__: boolean;
 export type SongId = 'menu' | 'ready' | 'match' | 'half' | 'win' | 'lose' | 'result';
 const SONGS: Record<SongId, string> = { ready: readyUrl, half: halfUrl, win: winUrl, lose: loseUrl, menu: menuUrl, match: matchUrl, result: resultUrl };
 const RATE = 32000;
@@ -153,7 +152,7 @@ export class Sound {
   }
   private say(s: string) { if (this.status !== s) { this.status = s; this.onStatus(); } }
   private async render(midi: ArrayBuffer, bank: ArrayBuffer): Promise<[Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>]> {
-    if (__SW__ && this.worker !== null) {
+    if (this.worker !== null) {
       try {
         this.worker ??= new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
         const w = this.worker;

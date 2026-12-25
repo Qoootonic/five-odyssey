@@ -283,3 +283,8 @@ https://github.com/spessasus/spessasynth_core
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+■ MakeHuman の人体の素材
+選手・審判・髪の形（body.bin）は、MakeHuman プロジェクトの基本の体と変形用のデータ（CC0 1.0 Universal、著作権の放棄）から作ったものです。プログラム（AGPL）は使っていません。
+https://github.com/makehumancommunity/makehuman （LICENSE.ASSETS.md）
+https://creativecommons.org/publicdomain/zero/1.0/

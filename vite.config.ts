@@ -19,12 +19,22 @@ const serviceWorker = (): Plugin => ({
 });
 // SINGLE=1 のときは確認用に1つのHTMLへまとめる（サービスワーカーなし）
 const single = !!process.env.SINGLE;
+/** 1ファイル版では、音楽を作るワーカーも中に入れる */
+const inlineWorker = (): Plugin => ({
+  name: 'inline-worker', enforce: 'pre',
+  transform(code, id) {
+    if (!id.endsWith('/audio/audio.ts')) return;
+    const from = "new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })";
+    if (!code.includes(from)) throw new Error('ワーカーの作り方が変わっています');
+    return { code: `import BgmWorker from './worker.ts?worker&inline';\n${code.replace(from, 'new BgmWorker()')}`, map: null };
+  },
+});
 export default defineConfig({
   base: './',
   define: { __SW__: JSON.stringify(!single) },
   publicDir: single ? false : 'public',
-  plugins: single ? [viteSingleFile(), { name: 'no-pwa', transformIndexHtml: (h) => h.replace(/<link rel="(manifest|apple-touch-icon)"[^>]*>\n/g, '') }] : [serviceWorker()],
-  worker: { format: 'es' },
+  plugins: single ? [inlineWorker(), viteSingleFile(), { name: 'no-pwa', transformIndexHtml: (h) => h.replace(/<link rel="(manifest|apple-touch-icon)"[^>]*>\n/g, '') }] : [serviceWorker()],
+  worker: { format: single ? 'iife' : 'es' },
   test: { testTimeout: 30_000 },
   build: { outDir: single ? 'dist-single' : 'dist', chunkSizeWarningLimit: 1200 },
 });
