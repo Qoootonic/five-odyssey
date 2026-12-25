@@ -86,6 +86,8 @@ Node.js 22.18 以上と、WebGL 2 が使えるブラウザ（iPhoneは iOS 16.4 
 | ビルドコマンド | `npm run build` |
 | デプロイコマンド | `npx wrangler deploy` |
 
+`main` を更新すると、自動で公開し直されます。公開版が新しくならないときは、Cloudflareの「Settings」→「Builds」に「disconnected from your Git account」と出ていないかを見ます。出ていたら、GitHubのCloudflareアプリの設定で、このリポジトリへのアクセスを許可します。
+
 オンライン対戦の中継（Durable Objects）も、一緒に置かれます。無料プランのままで使えます。中継を使うと、1台につき毎秒およそ20回の通信をします。直接つながっている間は、中継をほとんど使いません。無料枠はアカウント全体で共通なので、同じアカウントのほかのゲームと分け合います。使い切った日はオンライン対戦だけがつながらなくなり、1人用は遊べます。
 
 手元で試すときは、`npm run build` の後に `npx wrangler dev` を実行し、表示されたURLをブラウザの2つの画面で開きます。`npm run dev` では、オンライン対戦はつながりません。
