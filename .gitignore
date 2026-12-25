@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-single
+.wrangler
+# チームのエンブレム画像（自分で遊ぶ用。公開しない）
+/public/emblems/
+/emblems/
+# 実在のクラブ・選手名の元データ（公開しない）
+/private/
+/look.html

@@ -1,0 +1,125 @@
+import * as THREE from 'three';
+import type { Match } from '../sim/match.ts';
+import type { Player } from '../sim/types.ts';
+import { angDiff, clamp, hyp } from '../sim/util.ts';
+import { kitsOf, type Kit } from '../ui/kit.ts';
+import { BN, dress, lookOf, makeRig, REF_LOOK, setLod, type Rig } from './body.ts';
+
+const N = 12; // 選手10 + 審判2
+interface Pose { hip: number; pitch: number; roll: number; twist: number; leg: [number, number]; knee: [number, number]; spread: number; arm: [number, number]; abd: [number, number]; elbow: [number, number]; head: number }
+interface Vis { face: number; ph: number; w: number; x: number; z: number; seen: boolean; low: number }
+const REF_KIT: Kit = { shirt: '#c9ced6', shorts: '#14161c', trim: '#14161c', pat: '#a9b0bc', num: '#14161c', edge: '#ffffff', pattern: 0 };
+export class PlayersView {
+  group = new THREE.Group();
+  private rigs: Rig[] = [];
+  blobs: THREE.InstancedMesh;
+  private atlas = document.createElement('canvas');
+  private tex: THREE.CanvasTexture;
+  private vis: Vis[] = [];
+  private key = '';
+  pos: THREE.Vector3[] = [];
+  constructor() {
+    this.atlas.width = 2048; this.atlas.height = 1024; this.tex = new THREE.CanvasTexture(this.atlas); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 8; this.tex.premultiplyAlpha = true;
+    for (let i = 0; i < N; i++) { const r = makeRig(this.tex); this.rigs.push(r); this.group.add(r.mesh); }
+    this.blobs = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#160b02', transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), N);
+    this.blobs.frustumCulled = false; this.group.add(this.blobs);
+    for (let i = 0; i < N; i++) { this.vis.push({ face: 0, ph: i * 1.3, w: 0, x: 0, z: 0, seen: false, low: 0 }); this.pos.push(new THREE.Vector3()); }
+  }
+  lod(l: 0 | 1) { for (const r of this.rigs) setLod(r, l); }
+  /** 選手が替わったら、体と番号を作り直す */
+  private paint(m: Match) {
+    const kits = kitsOf(m.o), key = JSON.stringify(kits) + m.p.map((p) => p.team + p.info.name).join(); if (key === this.key) return; this.key = key;
+    const g = this.atlas.getContext('2d')!, C = 256; let drew = false;
+    for (let i = 0; i < N; i++) {
+      const p = m.p[i], r = this.rigs[i], k = p ? kits[p.team] : REF_KIT, id = p ? p.info.name + p.info.no + JSON.stringify(k) + m.o.teams[p.team].id : `ref${i}`; if (id === r.key) continue; r.key = id; drew = true;
+      const col = (i % 4) * 2, row = Math.floor(i / 4); dress(r, p ? lookOf(p.info) : REF_LOOK(i), k, [col, 3 - row], !p); if (!p) continue;
+      g.clearRect(col * C, row * C, C * 2, C); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.fillStyle = k.num; g.strokeStyle = k.edge;
+      const put = (t: string, x: number, y: number, f: string, lw: number, max: number) => { g.font = f; g.lineWidth = lw; if (lw) g.strokeText(t, x, y, max); g.fillText(t, x, y, max); }, x = col * C + C / 2, y = row * C;
+      put(m.o.teams[p.team].code, x, y + 62, 'italic 900 52px "Arial Black",Impact,sans-serif', 5, 190); put(p.info.no, x, y + 156, '900 116px "Arial Black",Impact,sans-serif', 9, 190);
+      const nm = p.info.name.split(/[・ 　]/), last = /[一-龥]/.test(p.info.name) ? nm[0] : nm[nm.length - 1]; put(last, x + C, y + 40, '900 38px "Hiragino Sans","Noto Sans JP",sans-serif', 0, 210); put(p.info.no, x + C, y + 150, '900 150px "Arial Black",Impact,sans-serif', 10, 210);
+    }
+    if (drew) this.tex.needsUpdate = true;
+  }
+  private pose(m: Match, p: Player | null, v: Vis, sp: number, time: number, i: number, dt: number): Pose {
+    const run = clamp(sp / 7, 0, 1.05), s = Math.sin(v.ph), idle = Math.sin(time * 2.2 + i) * 0.02, amp = run * 0.92, own = p && m.ball.owner === p.id;
+    // 近くで守るとき、ドリブルするときは腰を落とす
+    const near = p && !own && m.phase === 'live' && m.ctl && p.team !== m.poss && hyp(m.ball.x - p.x, m.ball.z - p.z) < 6; const want = near ? 1 : own && m.ball.dribble ? 0.55 : p ? 0.12 : 0; v.low += (want - v.low) * Math.min(1, dt * 7);
+    const l = v.low * (1 - run * 0.45);
+    const o: Pose = {
+      hip: 0.94 - l * 0.15 + Math.abs(Math.cos(v.ph)) * 0.045 * run + idle * 0.3, pitch: 0.03 + run * 0.2 + l * 0.27, roll: 0, twist: s * 0.2 * run, spread: 0.04 + l * 0.2,
+      leg: [s * amp + run * 0.12 + l * 0.55, -s * amp + run * 0.12 + l * 0.55], knee: [0.08 + l * 0.8 + run * (0.3 + 0.95 * Math.max(0, Math.cos(v.ph))), 0.08 + l * 0.8 + run * (0.3 + 0.95 * Math.max(0, -Math.cos(v.ph)))],
+      arm: [-s * amp * 0.9, s * amp * 0.9], abd: [0.14 + run * 0.08, 0.14 + run * 0.08], elbow: [0.3 + run * 1.1, 0.3 + run * 1.1], head: 0,
+    };
+    if (near) { const k = 1 - run * 0.4; o.arm = [0.5 + idle * 4, 0.75]; o.abd = [0.95 * k + 0.2, 0.8 * k + 0.2]; o.elbow = [0.6, 0.75]; }
+    if (!p) return o;
+    const u = p.dur > 0 ? clamp(p.t / p.dur, 0, 1) : 0, air = p.y > 0.03;
+    switch (p.st) {
+      case 'jumper': case 'ftshot': { // しゃがむ → 伸び上がる → 腕を残す
+        const load = p.t < 0.18 ? p.t / 0.18 : Math.max(0, 1 - (p.t - 0.18) / 0.14); o.hip = 0.96 - load * 0.17; o.pitch = 0.05 + load * 0.12; o.leg = [load * 0.6 + (air ? 0.1 : 0), load * 0.6 - (air ? 0.12 : 0)]; o.knee = [load * 1.15 + (air ? 0.25 : 0.05), load * 1.15 + (air ? 0.4 : 0.05)]; o.spread = 0.07; o.twist = 0;
+        o.arm = [2.5, 2.75]; o.abd = [0.3, -0.05]; o.elbow = [0.9, 0.12]; o.head = -0.12; break;
+      }
+      case 'layup': { const up = clamp((u - 0.15) / 0.4, 0, 1); o.pitch = 0.1; o.leg = [0.15 + up * 1.25, -0.25 * up]; o.knee = [0.3 + up * 1.35, 0.2]; o.hip = 0.96; o.arm = [0.7, 2.9]; o.abd = [0.7, 0]; o.elbow = [0.7, 0.1]; o.head = -0.3; break; }
+      case 'dunk': { const up = clamp((u - 0.15) / 0.4, 0, 1); o.pitch = 0.05 - 0.2 * Math.sin(u * 3.1); o.leg = [0.2 + up * 0.5, -0.35 * up]; o.knee = [0.3 + up * 1.1, 0.3 + up * 1.2]; o.hip = 0.96; o.spread = 0.18; o.arm = [1.2, 3]; o.abd = [0.8, 0]; o.elbow = [0.5, 0.1]; break; }
+      case 'hang': o.pitch = -0.1; o.leg = [0.3 + Math.sin(p.t * 9) * 0.25, -0.1 + Math.sin(p.t * 9) * 0.25]; o.knee = [0.9, 0.6]; o.spread = 0.2; o.arm = [2.9, 3]; o.abd = [0.12, 0.12]; o.elbow = [0.25, 0.25]; o.hip = 0.96; break;
+      case 'block': o.hip = 0.97 - (air ? 0 : 0.12); o.pitch = 0; o.leg = [0.1, -0.1]; o.knee = [air ? 0.35 : 0.8, air ? 0.5 : 0.8]; o.arm = [2.75, 2.95]; o.abd = [0.35, 0.12]; o.elbow = [0.25, 0.08]; o.head = -0.25; break;
+      case 'steal': o.pitch = 0.42; o.arm = [0.5, 1.45]; o.abd = [0.7, -0.1]; o.elbow = [0.7, 0.05]; o.twist = 0.3; break;
+      case 'pass': o.arm = [1.5, 1.5]; o.abd = [0.12, 0.12]; o.elbow = [0.1, 0.1]; o.pitch = 0.16; break;
+      case 'fake': o.arm = [2, 2.2]; o.abd = [0.2, 0]; o.elbow = [1.1, 0.8]; break;
+      case 'move': o.roll = Math.sin(u * Math.PI) * 0.26 * p.side; o.pitch += 0.12; o.spread += 0.14; break;
+      case 'stagger': o.roll = Math.sin(u * 7) * 0.25; o.pitch = -0.22 * (1 - u); o.arm = [0.8, -0.4]; o.abd = [1.1, 1.2]; break;
+      case 'fall': { const e = Math.min(1, p.t / 0.22) * (p.t > p.dur - 0.3 ? Math.max(0, (p.dur - p.t) / 0.3) : 1); o.hip = 0.94 - 0.72 * e; o.pitch = -1.1 * e; o.leg = [0.9 * e, 0.6 * e]; o.knee = [0.9 * e, 0.4 * e]; o.arm = [-0.8 * e, -0.7 * e]; o.abd = [0.7, 0.7]; break; }
+      default:
+        if ((m.phase === 'over' || m.phase === 'break') && !own) { const w = m.score[p.team] > m.score[p.team ? 0 : 1] && m.phase === 'over'; if (w) { o.arm = [2.7 + Math.sin(time * 9 + i) * 0.25, 2.7]; o.abd = [0.4, 0.4]; o.hip += Math.abs(Math.sin(time * 7 + i)) * 0.18; } else o.head = 0.3; }
+    }
+    return o;
+  }
+  update(m: Match, alpha: number, dt: number, time: number, ball: THREE.Vector3) {
+    this.paint(m); const b = m.ball, L = new THREE.Matrix4();
+    for (let i = 0; i < N; i++) {
+      const p = m.p[i] ?? null, v = this.vis[i], r = this.rigs[i]; let x: number, z: number, y = 0, face: number;
+      r.mesh.visible = !!p || !m.o.practice; if (!r.mesh.visible) { this.blobs.setMatrixAt(i, L.makeScale(0, 0, 0)); continue; }
+      if (p) { x = p.ox + (p.x - p.ox) * alpha; z = p.oz + (p.z - p.oz) * alpha; y = p.oy + (p.y - p.oy) * alpha; face = p.face; }
+      else { // 審判：表示だけ。コートの外から、ボールについていく
+        const lead = i === 10, tx = lead ? clamp(ball.x * 1.1 + Math.sign(ball.x || 1) * 5, -m.R.hl - 0.9, m.R.hl + 0.9) : clamp(ball.x - Math.sign(ball.x || 1) * 6.5, -11, 11), tz = lead ? -m.R.hw * 0.72 : -m.R.hw - 0.75;
+        if (!v.seen) { v.x = tx; v.z = tz; } const dx = tx - v.x, dz = tz - v.z, l = hyp(dx, dz), st = Math.min(l, Math.min(5.5, l * 1.4) * dt); if (l > 0.3) { v.x += (dx / l) * st; v.z += (dz / l) * st; }
+        x = v.x; z = v.z; face = l > 1.5 ? Math.atan2(dz, dx) : Math.atan2(ball.z - z, ball.x - x);
+      }
+      const jumped = !v.seen || hyp(x - this.pos[i].x, z - this.pos[i].z) > 2, sp = p ? hyp(p.vx, p.vz) : dt > 0 ? Math.min(6, hyp(x - this.pos[i].x, z - this.pos[i].z) / dt) : 0;
+      v.face = jumped ? face : v.face + angDiff(face, v.face) * (1 - Math.exp(-20 * dt)); v.w += (sp - v.w) * (1 - Math.exp(-14 * dt)); v.ph += dt * (3.4 + v.w * 1.45) * (v.w > 0.3 ? 1 : 0); v.seen = true; this.pos[i].set(x, y, z);
+      this.blobs.setMatrixAt(i, L.makeScale(1 - Math.min(0.5, y * 0.4), 1, 0.8 - Math.min(0.4, y * 0.3)).setPosition(x, 0.015, z));
+      this.bones(m, p, r, v, this.pose(m, p, v, v.w, time, i, dt), x, y, z, ball, b.owner === p?.id && b.st === 'held');
+    }
+    this.blobs.instanceMatrix.needsUpdate = true;
+  }
+  /** 姿勢から、骨の位置と向きを決める */
+  private bones(m: Match, p: Player | null, r: Rig, v: Vis, o: Pose, x: number, y: number, z: number, ball: THREE.Vector3, own: boolean) {
+    const J = r.j, S = ((p?.info.cm ?? 184) + 2.5) / 100 / r.h, R = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), e = new THREE.Euler(), q = new THREE.Quaternion(), t = new THREE.Vector3(), L = new THREE.Matrix4();
+    const W = r.bones.map((q2) => q2.matrixWorld), node = (i: number, pa: THREE.Matrix4, off: THREE.Vector3, rx: number, ry: number, rz: number) => { L.compose(off, q.setFromEuler(e.set(rx, ry, rz)), one); W[i].multiplyMatrices(pa, L); };
+    const rel = (a: number, c: number) => J[c].clone().sub(J[a]), down = (a: number, c: number) => new THREE.Vector3(0, -J[a].distanceTo(J[c]), 0), fall = p?.st === 'fall', air = y > 0.05;
+    R.compose(t.set(x, y, z), q.setFromEuler(e.set(0, Math.PI / 2 - v.face, 0)), one.set(S, S, S)); one.set(1, 1, 1);
+    const hp = fall ? o.pitch : o.pitch * 0.5; node(0, R, new THREE.Vector3(0, J[0].y, 0), hp, 0, o.roll);
+    // 脚。地面に着いている足がちょうど床に乗るように、腰の高さを合わせる
+    let low = 9; const legs = () => { low = 9; for (let j = 0; j < 2; j++) { const s = j ? -1 : 1, h = BN.thigh + j * 3; node(h, W[0], rel(0, h), -o.leg[j] - (fall ? 0 : hp), 0, s * o.spread); node(h + 1, W[h], down(h, h + 1), o.knee[j], 0, 0); const sh = o.knee[j] - o.leg[j], ft = air ? 0.75 : sh > 0.3 ? (sh - 0.3) * 0.75 : sh * 0.35; node(h + 2, W[h + 1], down(h + 1, h + 2), ft - sh, 0, -s * o.spread * 0.8); const f = W[h + 2].elements; low = Math.min(low, f[13] - (J[h + 2].y * Math.cos(ft) + (ft > 0 ? 0.13 : 0.06) * Math.sin(Math.abs(ft))) * S); } };
+    legs(); if (!fall && p?.st !== 'hang') { const d = y - low; R.elements[13] += d; W[0].elements[13] += d; legs(); } else if (fall) { const d = -Math.max(0, W[0].elements[13] - 0.95 * S) - (0.94 - o.hip) * 0.6 * S; R.elements[13] += d; W[0].elements[13] += d; legs(); }
+    node(1, W[0], rel(0, 1), fall ? 0 : o.pitch * 0.3, o.twist * 0.4, -o.roll * 0.3); node(2, W[1], rel(1, 2), fall ? 0 : o.pitch * 0.2, o.twist * 0.6, -o.roll * 0.3);
+    node(3, W[2], rel(2, 3), o.head * 0.4 - o.pitch * 0.35, -o.twist * 0.4, -o.roll * 0.2); node(4, W[3], rel(3, 4), o.head * 0.6 - o.pitch * 0.35, -o.twist * 0.4, -o.roll * 0.2);
+    // 腕
+    const b = m.ball, main = p && p.side < 0 ? 0 : 1, cf = Math.cos(v.face), sf = Math.sin(v.face), hd = new THREE.Vector3(), sh = new THREE.Vector3(), d = new THREE.Vector3(), el = new THREE.Vector3(), bend = new THREE.Vector3(), xa = new THREE.Vector3(), za = new THREE.Vector3(), M = new THREE.Matrix4();
+    for (let j = 0; j < 2; j++) {
+      const s = j ? -1 : 1, c = BN.clav + j * 4, up = c + 1; let ik = false;
+      if (own && p) {
+        const both = !b.dribble && !(p.st === 'layup' && p.t / p.dur > 0.35) && p.st !== 'dunk', shot = p.st === 'jumper' || p.st === 'ftshot';
+        if (b.dribble && j === main) { ik = true; hd.copy(ball); hd.y = Math.max(ball.y + 0.13, 0.62 * S); }
+        else if (!b.dribble && (both || j === main)) { ik = true; hd.copy(ball); if ((shot || p.st === 'layup' || p.st === 'dunk') && j === main) { hd.x -= cf * 0.08; hd.z -= sf * 0.08; hd.y -= 0.08; } else { hd.x += sf * s * 0.13; hd.z -= cf * s * 0.13; } }
+      } else if (p?.st === 'hang') { ik = true; hd.set(m.rimX(p.team) - m.dir[p.team] * 0.24, 3.08, z * 0.5 - cf * s * 0.13); }
+      const raise = ik ? clamp((hd.y - (W[2].elements[13] + 0.05)) * 0.9, 0, 0.5) : clamp((Math.max(o.arm[j], o.abd[j]) - 0.9) * 0.24, 0, 0.5); node(c, W[2], rel(2, c), 0, 0, s * raise);
+      const so = rel(c, up); node(up, W[c], so, -o.arm[j], 0, s * (o.abd[j] - raise));
+      if (ik) {
+        sh.setFromMatrixPosition(W[up]); const L1 = J[up].distanceTo(J[up + 1]) * S, L2 = (J[up + 1].distanceTo(J[up + 2]) + 0.075) * S; d.subVectors(hd, sh); const len = clamp(d.length(), 0.16, (L1 + L2) * 0.995); d.normalize(); hd.copy(sh).addScaledVector(d, len);
+        const a = (L1 * L1 - L2 * L2 + len * len) / (2 * len), h = Math.sqrt(Math.max(0, L1 * L1 - a * a)); bend.set(sf * s * 0.75 - cf * 0.4, -0.8, -cf * s * 0.75 - sf * 0.4); bend.addScaledVector(d, -bend.dot(d)).normalize(); el.copy(sh).addScaledVector(d, a).addScaledVector(bend, h);
+        const set = (k: number, from: THREE.Vector3, to: THREE.Vector3) => { const yy = from.clone().sub(to).normalize(); za.copy(bend).negate().addScaledVector(yy, bend.dot(yy)).normalize(); xa.crossVectors(yy, za); M.makeBasis(xa, yy, za); W[k].compose(from, q.setFromRotationMatrix(M), t.set(S, S, S)); };
+        set(up, sh, el); set(up + 1, el, hd); node(up + 2, W[up + 1], down(up + 1, up + 2), b.dribble && j === main ? -0.55 : 0, 0, 0);
+      } else { node(up + 1, W[up], down(up, up + 1), -o.elbow[j], 0, 0); node(up + 2, W[up + 1], down(up + 1, up + 2), -0.12, 0, 0); }
+    }
+  }
+}
