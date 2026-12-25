@@ -16,6 +16,10 @@ export const overall = (i: PlayerData) => {
   return Math.round(big ? v('ins') * 0.28 + v('reb') * 0.2 + v('def') * 0.2 + v('blk') * 0.12 + v('jmp') * 0.1 + v('mid') * 0.1 : v('tri') * 0.22 + v('mid') * 0.14 + v('ins') * 0.16 + v('hnd') * 0.14 + v('pas') * 0.12 + v('def') * 0.14 + v('spd') * 0.08);
 };
 export const teamPower = (ps: PlayerData[]) => Math.round(ps.slice(0, 5).reduce((s, p) => s + overall(p), 0) * 0.16 + ps.slice(5, 9).reduce((s, p) => s + overall(p), 0) * 0.05);
+/** 能力値の平均の基準（NBAのチームの水準） */
+const LEVEL = 76;
+/** 人の操作に対する手加減。steal=人のスティールとパスカット、fin=人のシュート、ai=コンピュータのシュート */
+const EASE = { easy: { steal: 1, fin: 1, ai: 0.88 }, normal: { steal: 0.6, fin: 0.9, ai: 1.06 }, hard: { steal: 0.42, fin: 0.86, ai: 1.12 } };
 const emptyBox = (): Box => ({ min: 0, pts: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, or: 0, dr: 0, ast: 0, stl: 0, blk: 0, to: 0, pf: 0, pm: 0 });
 const SHOOT = ['jumper', 'layup', 'dunk', 'ftshot'];
 const BUSY = [...SHOOT, 'block', 'pass', 'steal', 'fake', 'stagger', 'fall', 'hang'];
@@ -42,6 +46,7 @@ export class Match {
   /** 直前の大きな場面（リプレイ用） */
   constructor(o: Opts) {
     this.o = o; this.R = RULES[o.rules]; this.rng = new Rng(o.seed); this.clock = o.minutes * 60;
+    const lv = o.teams.flatMap((t) => t.players.slice(0, 9)); this.shift = Math.round((LEVEL - lv.reduce((s, p) => s + p.r.reduce((a, b) => a + b, 0) / p.r.length, 0) / lv.length));
     this.box = [o.teams[0].players.map(emptyBox), o.teams[1].players.map(emptyBox)];
     for (const t of [0, 1] as TeamId[]) for (let i = 0; i < (o.practice ? o.practice.n[t] : 5); i++) {
       this.p.push({ id: this.p.length, team: t, who: i, info: o.teams[t].players[i], x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, ox: 0, oz: 0, oy: 0, face: 0, st: 'run', t: 0, dur: 0, ax: 0, az: 0, bx: 0, bz: 0, stamina: 1, cool: 0, lane: 0, side: 1, run: false, tx: 0, tz: 0, dash: false, cut: 0, think: 0, react: 0, drive: 0, aim: 0, rolled: 0 });
@@ -50,7 +55,9 @@ export class Match {
   }
   // ───────── 便利なもの
   team(t: TeamId) { return this.p.filter((p) => p.team === t); }
-  rt(p: Player, s: Stat) { return stat(p.info, s); }
+  /** 能力値。リーグごとの水準の差は、対戦する2チームの平均で補正する（両チームの差はそのまま残る） */
+  rt(p: Player, s: Stat) { return Math.min(99, stat(p.info, s) + this.shift); }
+  shift = 0;
   bx(p: Player) { return this.box[p.team][p.who]; }
   /** そのチームが攻めるリングの位置 */
   rimX(t: TeamId) { return this.dir[t] * (this.R.hl - this.R.rim); }
@@ -236,7 +243,7 @@ export class Match {
     const base = three ? 0.47 + (s - 78) * 0.0058 - Math.max(0, d - this.R.arc - 0.5) * 0.06 : 0.56 + (s - 78) * 0.0045 - Math.max(0, d - 4) * 0.012 + Math.max(0, 3 - d) * 0.04;
     return clamp(base * (1 - c * 0.5) * tired, 0.01, 0.9);
   }
-  canDunk(p: Player) { return this.reach(p) + 0.38 + this.rt(p, 'jmp') * 0.0052 > 3.18; }
+  canDunk(p: Player) { return this.reach(p) + 0.38 + stat(p.info, 'jmp') * 0.0052 > 3.18; }
   /** シュートを始める */
   shoot(p: Player) {
     const b = this.ball, d = this.rimD(p, p.team), rx = this.rimX(p.team);
@@ -246,7 +253,7 @@ export class Match {
     const go = toward > 0.35 && sp > 1.6;
     p.face = atan2(-p.z, rx - p.x); p.ax = p.x; p.az = p.z;
     const lane = this.contest(p);
-    if (!beyond && this.canDunk(p) && ((d < 3.9 && go && sp > 3.2) || (d < 1.6 && (this.isUser(p) || this.reach(p) > 2.7))) && lane < (this.isUser(p) ? 0.6 : 0.36)) {
+    if (!beyond && this.canDunk(p) && ((d < 3.9 && go && sp > 3.2) || (d < 1.6 && (this.isUser(p) || this.reach(p) > 2.7))) && lane < (this.isUser(p) ? 0.46 : 0.36)) {
       const l = Math.max(0.5, d); p.bx = rx - ((rx - p.x) / l) * 0.42; p.bz = p.z - (p.z / l) * (l - 0.42); if (d < 0.5) { p.bx = rx - this.dir[p.team] * 0.42; p.bz = 0; }
       this.set(p, 'dunk', clamp(0.42 + d * 0.1, 0.5, 0.8));
     } else if ((d < 3.7 && go) || d < 1.9) {
@@ -262,7 +269,7 @@ export class Match {
     p.aim = 1; this.handAt(p);
     const three = !ft && this.isThree(p.ax, p.az, t), pts = ft ? 1 : three ? 3 : 2;
     let ch = ft ? this.rt(p, 'ft') / 100 : this.chance(p, kind, c); ch *= factor;
-    if (!ft && !this.human(t)) ch *= this.human(opp(t)) ? { easy: 0.84, normal: 0.98, hard: 1.1 }[this.o.skill] : 1;
+    if (!ft && !this.human(t)) ch *= this.human(opp(t)) ? EASE[this.o.skill].ai : 1; if (!ft && this.isUser(p) && !this.human(opp(t))) ch *= EASE[this.o.skill].fin;
     // シュート中の反則
     let foul = -1;
     if (!ft && !this.o.practice) for (const e of this.p) if (e.team !== t && foul < 0 && e.st !== 'stagger') {
@@ -460,11 +467,12 @@ export class Match {
     p.face = atan2(o.z - p.z, o.x - p.x);
     const r = this.rng.next(), hold = this.ball.dribble ? 0 : -0.05, ch = 0.15 + (this.rt(p, 'stl') - this.rt(o, 'hnd')) * 0.0042 + (o.st === 'move' ? -0.05 : 0) + hold + (o.info.pos === 'C' ? 0.03 : 0);
     if (SHOOT.includes(o.st)) return;
-    if (r < clamp(ch, 0.03, 0.4)) {
+    if (r < clamp(ch, 0.03, 0.4) * this.grip(p)) {
       this.bx(p).stl++; this.bx(o).to++; this.ev.push({ type: 'catch' }); this.say('スティール！', p.info.name, p.team);
       this.set(o, 'stagger', 0.45); const a = p.face + Math.PI + this.rng.range(-0.8, 0.8); this.loose(cos(a) * 2.6, 1, sin(a) * 2.6, p.team); this.ball.reb = -1; p.cool = 0;
     } else if (r > 1 - (0.09 + (d < 0.8 ? 0.04 : 0)) && !this.o.practice) this.foul(p, o, 'リーチング');
   }
+  private grip(p: Player) { return this.human(p.team) && !this.human(opp(p.team)) ? EASE[this.o.skill].steal : 1; }
   /** ドリブル技 */
   trick(p: Player, ax: number, az: number) {
     if (p.cool > 0 || BUSY.includes(p.st) || p.st === 'move') return;
@@ -648,8 +656,8 @@ export class Match {
     if (b.t > 0.05) for (const e of this.p) if (e.team !== this.poss && !(b.tried & (1 << e.id)) && !['stagger', 'fall'].includes(e.st)) {
       const d = hyp(e.x - b.x, e.z - b.z); if (d > 0.6 || b.y > this.reach(e) + e.y) continue;
       b.tried |= 1 << e.id;
-      const ch = 0.1 + (this.rt(e, 'stl') - this.rt(this.p[b.from], 'pas')) * 0.004 + (this.isUser(e) ? 0.12 : 0) + (e.st === 'steal' ? 0.25 : 0) - (hyp(to.x - e.x, to.z - e.z) < 0.9 ? 0.1 : 0);
-      if (this.rng.next() < ch) {
+      const ch = 0.1 + (this.rt(e, 'stl') - this.rt(this.p[b.from], 'pas')) * 0.004 + (e.st === 'steal' ? 0.25 : 0) - (hyp(to.x - e.x, to.z - e.z) < 0.9 ? 0.1 : 0);
+      if (this.rng.next() < ch * this.grip(e)) {
         if (this.p[b.from].team === this.poss) this.bx(this.p[b.from]).to++; this.bx(e).stl++; this.hold = false; this.say('パスカット！', e.info.name, e.team);
         if (this.rng.next() < 0.6) { b.reb = -1; this.give(e); this.ev.push({ type: 'catch' }); } else this.loose((b.x - px) * 18, 1.5, (b.z - pz) * 18, e.team);
         return;

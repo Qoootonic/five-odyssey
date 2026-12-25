@@ -1,7 +1,6 @@
 import type { Input } from '../input/input.ts';
 import { keyName, padName } from '../input/input.ts';
 import { CURSOR, type View } from '../render/view.ts';
-import { settings } from '../settings.ts';
 import { T_IDEAL, T_LAND, type Match } from '../sim/match.ts';
 import type { Ev, TeamId } from '../sim/types.ts';
 import { esc } from './dom.ts';
@@ -26,7 +25,7 @@ export class Hud {
   private set(k: string, v: string, html = false) { if (this.cache[k] !== v && this.el[k]) { this.cache[k] = v; if (html) this.el[k].innerHTML = v; else this.el[k].textContent = v; } }
   say(big: string, small = '', cls = '', t = 1.5, c = '') { this.queue.push({ big, small, cls, t, c }); if (this.queue.length > 2) this.queue.shift(); }
   wipe() { this.wipeEl.classList.remove('go'); void this.wipeEl.offsetWidth; this.wipeEl.classList.add('go'); }
-  replay(html: string) { this.set('replay', html, true); this.root.classList.toggle('replaying', !!html); }
+  replay(html: string) { this.set('replay', html, true); this.root.classList.toggle('rep', !!html); }
   event(e: Ev, m: Match) {
     if (e.type === 'call') this.say(e.title, e.note, '', 1.6, e.team >= 0 ? this.colors[e.team] : '');
     else if (e.type === 'score' && !e.ft && (e.buzzer || e.kind === 'dunk' || e.pts === 3)) this.say(e.buzzer ? 'ブザービーター！' : e.kind === 'dunk' ? 'ダンク！' : '3ポイント！', m.p[e.id].info.name, 'big', 1.2, this.colors[e.team]);
@@ -45,6 +44,5 @@ export class Hud {
     if (c) { this.set('mename', `${c.info.no}　${c.info.name}　反則${m.box[c.team][c.who].pf}`); this.el.mest.style.width = `${c.stamina * 100}%`; this.el.mest.className = c.stamina < 0.35 ? 'low' : ''; } this.el.me.hidden = !show;
     const attack = m.ctl ? m.poss === me : false, dev = input.device; this.root.classList.toggle('touch', dev === 'touch');
     if (dev !== 'touch') { const key = (a: 'pass' | 'shoot' | 'move' | 'lob' | 'dash' | 'call') => `<kbd>${esc(dev === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a]))}</kbd>`; this.set('help', `${key('pass')}${attack ? 'パス' : '選手切替'}　${key('shoot')}${attack ? 'シュート（押して、黄色で離す）' : 'ブロック・リバウンド'}　${key('move')}${attack ? 'ドリブル技' : 'スティール'}<br>${key('lob')}${attack ? '浮き球のパス' : '体を寄せる'}　${key('dash')}ダッシュ　${key('call')}${attack ? 'スクリーンを呼ぶ' : '味方に寄らせる'}`, true); }
-    void settings;
   }
 }

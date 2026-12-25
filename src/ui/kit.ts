@@ -19,7 +19,7 @@ export function kitsFor(t: TeamData): [Kit, Kit] {
   const h = hash(t.id), n = hash(`${t.id}/2`), p1 = 1 + (h % 9), p2 = (p1 + 2 + (n % 6)) % 10;
   const first = make(t.c1, t.c2, WHITE, p1, h % 5 === 0 && colorGap(t.c1, t.c2) > 0.4 ? t.c2 : t.c1);
   const alt = [WHITE, t.c2, DARK, mix(t.c1, '#000000', 0.55), mix(t.c1, '#ffffff', 0.72)], from = n % 3 === 0 ? 1 : n % 3 === 1 ? 0 : 0;
-  const base = [alt[from], ...alt].find((c) => colorGap(c, t.c1) > 0.5 && Math.abs(lum(c) - lum(t.c1)) > 0.16) ?? (lum(t.c1) > 0.5 ? DARK : WHITE);
+  const base = [alt[from], ...alt].find((c) => colorGap(c, t.c1) > 0.5 && colorGap(c, first.shorts) > 0.4 && Math.abs(lum(c) - lum(t.c1)) > 0.16) ?? (lum(t.c1) > 0.5 ? DARK : WHITE);
   return [first, make(base, t.c1, t.c2, p2)];
 }
 /** 2着の見分けやすさ。1以上なら十分。上着どうし、パンツどうし、上着とパンツの色の離れ具合で見る */

@@ -45,9 +45,18 @@ KEYS = ['ins', 'mid', 'tri', 'ft', 'pas', 'hnd', 'def', 'stl', 'blk', 'reb', 'sp
 #        1番から5番までの、総合力からの差
 SHAPE = {1: [-4, 2, 3, 4, 9, 9, 0, 5, -28, -22, 8, -2, 4], 2: [-1, 3, 5, 4, 1, 4, 0, 3, -22, -16, 5, 2, 3], 3: [1, 1, 2, 0, -4, -2, 2, 1, -12, -6, 1, 3, 2], 4: [4, -2, -4, -4, -8, -11, 2, -5, 0, 5, -5, 3, 0], 5: [7, -9, -20, -10, -13, -22, 3, -10, 9, 10, -13, 2, -3]}
 def base(o, pos, key): return {k: o + d + (h(key, k) % 9) - 4 for k, d in zip(KEYS, SHAPE[pos])}
+# 主な選手の、髪型・ひげ・肌の色などのおおまかな特徴（写真は使わない）
+LOOKS = {}
+if os.path.exists(f'{R}/private/looks.txt'):
+    for l in open(f'{R}/private/looks.txt', encoding='utf8'):
+        if '=' in l and l[0] != '#': k, v = l.rsplit('=', 1); LOOKS[unicodedata.normalize('NFKD', k).encode('ascii', 'ignore').decode().lower()] = (v.strip().split(',') + ['', ''])[:6]
+used = set()
 def pack(no, name, pos, cm, r, key, jp):
     s = [0, 0, 1, 1, 2] if jp else [1, 2, 3, 4, 4, 3, 4, 2]
-    return dict(no=no, name=name, pos=pos, cm=cm, r=[clamp(r[k]) for k in KEYS], skin=s[h(key, 'skin') % len(s)], hair=h(key, 'hair') % 6)
+    d = dict(no=no, name=name, pos=pos, cm=cm, r=[clamp(r[k]) for k in KEYS], skin=s[h(key, 'skin') % len(s)], hair=h(key, 'hair') % 6)
+    if key in LOOKS:
+        used.add(key); sk, st, be, ba, hc, fa = LOOKS[key]; d['skin'] = int(sk); d['hair'] = int(hc or 0); d['look'] = [int(st), float(be), int(ba), int(fa or 0)]  # 髪型、ひげ、ヘアバンド、輪郭
+    return d
 def label(p): return ['PG', 'SG', 'SF', 'PF', 'C'][p - 1]
 
 teams = []; bad = []
@@ -101,7 +110,7 @@ def lineup(t):
     for want in (4, 5):  # 大きい選手を最低2人
         n = sum(p['pos'] in ('PF', 'C') for p in five)
         if n < 2:
-            q = next((p for p in ps[5:] if p['pos'] in ('PF', 'C')), None); w = [p for p in five if p['pos'] not in ('PF', 'C')]
+            q = next((p for p in ps[5:] if p not in five and p['pos'] in ('PF', 'C')), None); w = [p for p in five if p['pos'] not in ('PF', 'C')]
             if q and w: five.remove(w[-1]); five.append(q)
     if not any(p['pos'] in ('PG', 'SG') for p in five):
         q = next((p for p in ps if p not in five and p['pos'] in ('PG', 'SG')), None)
@@ -115,4 +124,5 @@ for t in teams: assert len(t['players']) >= 9, (t['name'], len(t['players']))
 for t in teams:
     for p in t['players']: assert p['name'] not in real, p
 with open(f'{R}/src/data/teams.json', 'w', encoding='utf8') as o: o.write('[\n' + ',\n'.join(json.dumps(t, ensure_ascii=False, separators=(',', ':')) for t in teams) + '\n]\n')
+print('特徴を付けた選手', len(used), '名簿にいない', sorted(set(LOOKS) - used))
 print(len(teams), sum(len(t['players']) for t in teams), '読めなかった行', bad[:5])

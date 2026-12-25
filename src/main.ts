@@ -10,7 +10,7 @@ import { QualityCtl } from './render/quality.ts';
 import { Recorder, ReplayPlayer, type Clip } from './render/replay.ts';
 import { View } from './render/view.ts';
 import { DEFAULT_POS, saveSettings, settings, type SkillId } from './settings.ts';
-import { DT, Match, overall, stat, teamPower } from './sim/match.ts';
+import { DT, Match, stat, teamPower } from './sim/match.ts';
 import { emptyPad, type Pad } from './sim/pad.ts';
 import type { RuleId } from './sim/rules.ts';
 import type { Box, League, TeamData, TeamId } from './sim/types.ts';
@@ -58,7 +58,7 @@ function setup() {
   const a = team(pick.me), b = team(pick.you), h: Record<string, () => void> = { back: title, go: () => { keep(); start(); } }, mixed = (a.league === 'NBA') !== (b.league === 'NBA');
   if (!mixed) pick.rule = a.league === 'NBA' ? 'NBA' : 'FIBA';
   const side = (id: 'me' | 'you', t: TeamData, i: 0 | 1) => {
-    h[id] = () => pickTeam(id, t.league); const k = kitsFor(t), c = courtOf(t); void c;
+    h[id] = () => pickTeam(id, t.league); const k = kitsFor(t);
     h[`kit${i}`] = () => { pick.kits[i] = pick.kits[i] ? 0 : 1; const o = i ? 0 : 1, mine = kitsFor(t)[pick.kits[i]], other = kitsFor(team(i ? pick.me : pick.you)); if (clash(mine, other[pick.kits[o]]) && !clash(mine, other[pick.kits[o] ? 0 : 1])) pick.kits[o] = pick.kits[o] ? 0 : 1; setup(); };
     return `<div class="tside s-${id}" style="--c:${t.c1}"><button class="tcard" data-nav="${id}"><small>${id === 'me' ? 'あなた' : '相手'}　${esc(leagueName(t))}</small><span class="in">${crest(t)}<span class="bars">${BARS.map(([n, f]) => `<span>${n}<i style="--v:${Math.max(6, (f(t) - 35) * 1.75)}%"></i></span>`).join('')}</span></span><strong>${esc(t.name)}</strong><em>総合 ${teamPower(t.players)}</em></button><button class="kitb" data-nav="kit${i}">${kitSvg(k[pick.kits[i]], t.players[0].no)}<span>${pick.kits[i] ? '2nd' : '1st'}</span></button></div>`;
   };
@@ -194,5 +194,5 @@ async function boot() {
   view.dressed(); resize(); quality.apply(); demo(); title(); requestAnimationFrame(frame);
   if (__SW__ && 'serviceWorker' in navigator && location.protocol === 'https:') void navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
-void overall; void boot();
+void boot();
 if (import.meta.env.DEV) Object.assign(window, { five: { get match() { return match; }, view, tick, settings } });

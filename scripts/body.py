@@ -87,7 +87,7 @@ def cloth(P):
     X = X * (1 - t) + X0 * t; N = normals(X, cl_t); d = np.interp(yy, [hem - 0.5, hipy - 1.2, hipy + 0.7, hipy + 1.2, 3.4, 4.6, 5.6], [0.62, 0.42, 0.24, 0.26, 0.2, 0.11, 0.07])[:, None]
     return X + N * d
 # 髪の土台
-hm = (head > 0.55) & (y > 6.4) & (b0[:, 2] < 1.45); hr_t = bt[hm[bt].all(1)]; hidx = np.unique(hr_t); hmap = -np.ones(len(V), int); hmap[hidx] = np.arange(len(hidx)); hr_t = hmap[hr_t]
+hm = (head > 0.55) & (y > 6.4) & ((b0[:, 2] < 1.45) | (y > 10.95)); hr_t = bt[hm[bt].all(1)]; hidx = np.unique(hr_t); hmap = -np.ones(len(V), int); hmap[hidx] = np.arange(len(hidx)); hr_t = hmap[hr_t]
 def hair(P): return smooth(P, hidx, 2)
 # 靴
 NS, NR = 20, 20
