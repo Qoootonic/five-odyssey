@@ -1,9 +1,11 @@
 import './ui/style.css';
-import teamsJson from './data/teams.json';
+import { LEAGUES, TEAMS } from './data/teams.ts';
 import licenses from './licenses.txt?raw';
 import { sound } from './audio/audio.ts';
 import { ACTIONS, Input, keyName, padName, type Action } from './input/input.ts';
 import { Touch } from './input/touch.ts';
+import { NetGame } from './net/game.ts';
+import { DIRECT_GAP, RELAY_GAP } from './net/link.ts';
 import { courtOf, HALL_NAME, WOOD_NAME } from './render/arena.ts';
 import { loadBody } from './render/body.ts';
 import { QualityCtl } from './render/quality.ts';
@@ -18,10 +20,10 @@ import { lum } from './ui/color.ts';
 import { esc, Nav } from './ui/dom.ts';
 import { clockText, Hud, qName } from './ui/hud.ts';
 import { autoKits, clash, kitsFor, kitSvg } from './ui/kit.ts';
+import { Online, type NetStart } from './ui/online.ts';
 import { layoutStage, stage } from './ui/stage.ts';
 
 declare const __SW__: boolean;
-const TEAMS = teamsJson as unknown as TeamData[], LEAGUES: [League, string][] = [['NBA', 'NBA'], ['PREMIER', 'B.PREMIER'], ['ONE', 'B.ONE'], ['NEXT', 'B.NEXT']];
 const ui = new Nav(document.getElementById('ui')!), hud = new Hud(document.getElementById('hud')!), input = new Input(), touch = new Touch(document.getElementById('touch')!); input.touch = touch; ui.onAct = (k) => sound.play(k, 0.5);
 layoutStage();
 const btn = (id: string, n: string, cls = '', more = '') => `<button class="btn ${cls}" data-nav="${id}" ${more}><span>${n}</span></button>`;
@@ -30,6 +32,9 @@ let view: View;
 try { view = new View(document.getElementById('view') as HTMLCanvasElement); } catch (e) { fail('3D表示を始められませんでした', 'ブラウザの設定で「ハードウェアアクセラレーション（WebGL）」を有効にしてから、開き直してください。'); throw e; }
 
 const quality = new QualityCtl(view), rec = new Recorder(); let match: Match, live = false, paused = false, editing = false, acc = 0;
+let net: NetGame | null = null, homeSide: TeamId = 0; // オンライン対戦の試合、ホームの側
+/** 自分が操作する側。オンライン対戦で部屋に入った側だけ 1 になる */
+const me = (): TeamId => net?.ls.me ?? 0;
 const team = (id: string) => TEAMS.find((t) => t.id === id) ?? TEAMS[0], any = () => TEAMS[Math.floor(Math.random() * TEAMS.length)];
 interface Pick { me: string; you: string; min: number; rule: RuleId; host: 'me' | 'you'; kits: [0 | 1, 0 | 1] }
 const PK = 'five-odyssey:pick', pick: Pick = { me: 'lal', you: 'bos', min: 3, rule: 'NBA', host: 'you', kits: [0, 0] };
@@ -42,25 +47,27 @@ function dressUp() { const h = pick.host === 'me', [a, b] = h ? autoKits(team(pi
 
 // ───────── 画面 ─────────
 function demo() {
-  live = paused = false; stopShow(); const a = any(); let b = any(); while (b === a || b.league !== a.league) b = any();
+  endNet(); live = paused = false; stopShow(); const a = any(); let b = any(); while (b === a || b.league !== a.league) b = any();
   match = new Match({ teams: [a, b], rules: a.league === 'NBA' ? 'NBA' : 'FIBA', minutes: 5, humans: [false, false], skill: 'normal', seed: (Math.random() * 1e9) | 0, kits: autoKits(a, b) }); view.attract = true; view.setMatch(match, a); hud.clear(); quality.settle();
 }
 function title() {
-  if (live || !match) demo();
-  ui.show(`<section class="screen title"><h1 class="logo">FIVE<br>ODYSSEY<small>ファイブ・オデッセイ</small></h1><div class="menu">${btn('play', 'エキシビション', 'primary')}${btn('how', '遊び方')}${btn('config', '設定')}
-    <span class="keys" ${input.device === 'touch' ? 'hidden' : ''}>矢印キー／スティックで選び、<kbd>${esc(keyName(input.bind.key.pass))}</kbd><kbd>${esc(padName(input.bind.pad.pass))}</kbd>で決定</span></div></section>`, { play: setup, how: () => how(title), config: () => config(title) }, null, 'play');
+  if (live || !match) demo(); online.leave();
+  ui.show(`<section class="screen title"><h1 class="logo">FIVE<br>ODYSSEY<small>ファイブ・オデッセイ</small></h1><div class="menu">${btn('play', 'エキシビション', 'primary')}${btn('net', 'オンライン対戦')}${btn('how', '遊び方')}${btn('config', '設定')}
+    <span class="keys" ${input.device === 'touch' ? 'hidden' : ''}>矢印キー／スティックで選び、<kbd>${esc(keyName(input.bind.key.pass))}</kbd><kbd>${esc(padName(input.bind.pad.pass))}</kbd>で決定</span></div></section>`, { play: setup, net: () => online.menu(), how: () => how(title), config: () => config(title) }, null, 'play');
 }
 const BARS: [string, (t: TeamData) => number][] = [['攻撃', (t) => mean(t, (p) => (stat(p, 'ins') + stat(p, 'mid') + stat(p, 'pas')) / 3)], ['3点', (t) => mean(t, (p) => stat(p, 'tri'))], ['守備', (t) => mean(t, (p) => (stat(p, 'def') + stat(p, 'stl') + stat(p, 'blk')) / 3)], ['リバウンド', (t) => mean(t, (p) => stat(p, 'reb'))], ['速さ', (t) => mean(t, (p) => stat(p, 'spd'))]];
 const mean = (t: TeamData, f: (p: TeamData['players'][0]) => number) => t.players.slice(0, 8).reduce((s, p) => s + f(p), 0) / 8;
 const crest = (t: TeamData) => { const d = lum(t.c1) > 0.6 ? '#141a2c' : '#fff'; return `<svg class="crest" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="${t.c1}" stroke="${t.c2}" stroke-width="7"/><path d="M50 4v92M4 50h92M18 16q24 34 0 68M82 16q-24 34 0 68" fill="none" stroke="${d}" stroke-width="2.500" opacity=".22"/><text x="50" y="61" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-style="italic" font-weight="900" font-size="31" fill="${d}" stroke="${t.c1}" stroke-width="5" paint-order="stroke">${t.code}</text></svg>`; };
 const leagueName = (t: TeamData) => (t.league === 'NBA' ? `NBA ${t.conf}` : `${LEAGUES.find((l) => l[0] === t.league)![1]}${t.conf ? ` ${t.conf}` : ''}`);
+/** 準備画面のチームの札とユニフォーム。押せないときは change・kitId を空にする */
+const card = (side: 'me' | 'you', who: string, t: TeamData, kit: 0 | 1, change: string, kitId: string) => { const at = (id: string) => (id ? `data-nav="${id}"` : 'disabled'); return `<div class="tside s-${side}" style="--c:${t.c1}"><button class="tcard" ${at(change)}><small>${who}　${esc(leagueName(t))}</small><span class="in">${crest(t)}<span class="bars">${BARS.map(([n, f]) => `<span>${n}<i style="--v:${Math.max(6, (f(t) - 35) * 1.75)}%"></i></span>`).join('')}</span></span><strong>${esc(t.name)}</strong><em>総合 ${teamPower(t.players)}</em></button><button class="kitb" ${at(kitId)}>${kitSvg(kitsFor(t)[kit], t.players[0].no)}<span>${kit ? '2nd' : '1st'}</span></button></div>`; };
 function setup() {
   const a = team(pick.me), b = team(pick.you), h: Record<string, () => void> = { back: title, go: () => { keep(); start(); } }, mixed = (a.league === 'NBA') !== (b.league === 'NBA');
   if (!mixed) pick.rule = a.league === 'NBA' ? 'NBA' : 'FIBA';
   const side = (id: 'me' | 'you', t: TeamData, i: 0 | 1) => {
-    h[id] = () => pickTeam(id, t.league); const k = kitsFor(t);
+    h[id] = () => pickTeam(id === 'me' ? 'あなたのチーム' : '相手チーム', t, pick[id === 'me' ? 'you' : 'me'], (n) => { const o = id === 'me' ? 'you' : 'me'; if (pick[o] === n.id) pick[o] = pick[id]; pick[id] = n.id; dressUp(); keep(); setup(); }, setup);
     h[`kit${i}`] = () => { pick.kits[i] = pick.kits[i] ? 0 : 1; const o = i ? 0 : 1, mine = kitsFor(t)[pick.kits[i]], other = kitsFor(team(i ? pick.me : pick.you)); if (clash(mine, other[pick.kits[o]]) && !clash(mine, other[pick.kits[o] ? 0 : 1])) pick.kits[o] = pick.kits[o] ? 0 : 1; setup(); };
-    return `<div class="tside s-${id}" style="--c:${t.c1}"><button class="tcard" data-nav="${id}"><small>${id === 'me' ? 'あなた' : '相手'}　${esc(leagueName(t))}</small><span class="in">${crest(t)}<span class="bars">${BARS.map(([n, f]) => `<span>${n}<i style="--v:${Math.max(6, (f(t) - 35) * 1.75)}%"></i></span>`).join('')}</span></span><strong>${esc(t.name)}</strong><em>総合 ${teamPower(t.players)}</em></button><button class="kitb" data-nav="kit${i}">${kitSvg(k[pick.kits[i]], t.players[0].no)}<span>${pick.kits[i] ? '2nd' : '1st'}</span></button></div>`;
+    return card(id, id === 'me' ? 'あなた' : '相手', t, pick.kits[i], id, `kit${i}`);
   };
   const re = (f: () => void) => { f(); keep(); setup(); }, court = courtOf(host());
   ui.show(`<section class="screen setup bsetup"><h2>エキシビション</h2><div class="versus2">${side('me', a, 0)}<b class="vsx">VS</b>${side('you', b, 1)}</div>
@@ -70,18 +77,23 @@ function setup() {
     <div class="row">${btn('back', 'もどる')}<span class="grow"></span>${btn('go', '試合開始', 'primary')}</div></section>`, h, title, document.querySelector('.bsetup') ? undefined : 'go');
 }
 const SKILLS: [SkillId, string][] = [['easy', '弱い'], ['normal', '普通'], ['hard', '強い']];
-function pickTeam(id: 'me' | 'you', lg: League) {
-  const h: Record<string, () => void> = { back: setup, rnd: () => { let t = any(); while (t.id === pick[id === 'me' ? 'you' : 'me']) t = any(); set(t); } }, set = (t: TeamData) => { const o = id === 'me' ? 'you' : 'me'; if (pick[o] === t.id) pick[o] = pick[id]; pick[id] = t.id; dressUp(); keep(); setup(); };
-  for (const [l] of LEAGUES) h[`l-${l}`] = () => pickTeam(id, l); const list = TEAMS.filter((t) => t.league === lg), confs = [...new Set(list.map((t) => t.conf))]; for (const t of list) h[`t-${t.id}`] = () => set(t);
-  ui.show(`<section class="screen over"><div class="head"><h2>${id === 'me' ? 'あなたのチーム' : '相手チーム'}</h2><span class="row">${LEAGUES.map(([l, n]) => btn(`l-${l}`, n, l === lg ? 'on' : '')).join('')}</span><span class="grow"></span>${btn('rnd', 'おまかせ')}${btn('back', 'もどる')}</div>
-    <div class="list teams">${confs.map((c) => `${confs.length > 1 ? `<h3>${esc(c)}</h3>` : ''}${list.filter((t) => t.conf === c).map((t) => `<button class="btn tm2 ${t.id === pick[id] ? 'sel' : ''}" data-nav="t-${t.id}">${crest(t)}<span>${esc(t.name)}</span><em>${teamPower(t.players)}</em></button>`).join('')}`).join('')}</div></section>`, h, setup, list.some((t) => t.id === pick[id]) ? `t-${pick[id]}` : `l-${lg}`);
+function pickTeam(head: string, now: TeamData, not: string, ok: (t: TeamData) => void, back: () => void, lg: League = now.league) {
+  const h: Record<string, () => void> = { back, rnd: () => { let t = any(); while (t.id === not) t = any(); ok(t); } };
+  for (const [l] of LEAGUES) h[`l-${l}`] = () => pickTeam(head, now, not, ok, back, l); const list = TEAMS.filter((t) => t.league === lg), confs = [...new Set(list.map((t) => t.conf))]; for (const t of list) h[`t-${t.id}`] = () => ok(t);
+  ui.show(`<section class="screen over"><div class="head"><h2>${head}</h2><span class="row">${LEAGUES.map(([l, n]) => btn(`l-${l}`, n, l === lg ? 'on' : '')).join('')}</span><span class="grow"></span>${btn('rnd', 'おまかせ')}${btn('back', 'もどる')}</div>
+    <div class="list teams">${confs.map((c) => `${confs.length > 1 ? `<h3>${esc(c)}</h3>` : ''}${list.filter((t) => t.conf === c).map((t) => `<button class="btn tm2 ${t === now ? 'sel' : ''}" data-nav="t-${t.id}">${crest(t)}<span>${esc(t.name)}</span><em>${teamPower(t.players)}</em></button>`).join('')}`).join('')}</div></section>`, h, back, list.includes(now) ? `t-${now.id}` : `l-${lg}`);
 }
 function start() {
   const o = { teams: [team(pick.me), team(pick.you)] as [TeamData, TeamData], rules: pick.rule, minutes: pick.min, humans: [true, false] as [boolean, boolean], skill: settings.skill, seed: (Math.random() * 1e9) | 0, kits: [...pick.kits] as [0 | 1, 0 | 1] };
   hud.wipe(); ui.clear(); stopShow(); rec.reset(); setTimeout(() => {
-    match = new Match(o); view.attract = false; view.setMatch(match, host()); hud.build(match); live = true; paused = false; acc = 0; quality.settle(); touch.reset();
-    hud.say(`${o.teams[0].short}　対　${o.teams[1].short}`, `${HALL_NAME[courtOf(host()).hall]}　${pick.rule === 'NBA' ? 'NBAルール' : '国際ルール'}　${pick.min}分×4`, '', 1.6); hud.say('ジャンプボール', `ボールが上がりきる所で${input.device === 'touch' ? '画面の右側を長押し' : 'シュートボタン'}`, '', 1.4);
+    homeSide = pick.host === 'you' ? 1 : 0; enter(new Match(o));
   }, 240);
+}
+/** コートに入って試合を始める */
+function enter(m: Match) {
+  const { teams, rules, minutes } = m.o, home = teams[homeSide];
+  match = m; view.attract = false; view.setMatch(m, home); hud.build(m); live = true; paused = false; acc = 0; hud.lead = 0; quality.settle(); touch.reset();
+  hud.say(`${teams[0].short}　対　${teams[1].short}`, `${HALL_NAME[courtOf(home).hall]}　${rules === 'NBA' ? 'NBAルール' : '国際ルール'}　${minutes}分×4`, '', 1.6); hud.say('ジャンプボール', `ボールが上がりきる所で${input.device === 'touch' ? '画面の右側を長押し' : 'シュートボタン'}`, '', 1.4);
 }
 function boxHtml(t: TeamId) {
   const l = match.o.teams[t].players, b = match.box[t], f = (a: number, c: number) => `${a}/${c}`, row = (n: string, q: Box, cls = '') => `<tr class="${cls}"><th>${n}</th><td>${Math.round(q.min / 60)}</td><td><b>${q.pts}</b></td><td>${f(q.fgm, q.fga)}</td><td>${f(q.tpm, q.tpa)}</td><td>${f(q.ftm, q.fta)}</td><td>${q.or + q.dr}</td><td>${q.ast}</td><td>${q.stl}</td><td>${q.blk}</td><td>${q.to}</td><td>${q.pf}</td><td>${q.pm > 0 ? '+' : ''}${q.pm}</td></tr>`;
@@ -93,17 +105,20 @@ let boxTeam: TeamId = 0;
 /** クォーターの合間、試合終了、スタッツ */
 function interval() {
   const over = match.phase === 'over', h: Record<string, () => void> = {}, redo = () => interval(); for (const t of [0, 1] as TeamId[]) h[`b${t}`] = () => { boxTeam = t; redo(); };
-  const win = match.score[0] > match.score[1], next = match.q >= 4 ? '延長へ' : `第${match.q + 1}クォーターへ`; h.next = () => { if (over) { demo(); setup(); return; } ui.clear(); hud.wipe(); match.nextPeriod(); hud.say(qName(match.q), match.q === 3 ? '攻める向きが入れ替わります' : match.q > 4 ? '同点のため延長' : '', '', 1.4); }; h.again = () => { start(); }; h.title = () => { demo(); title(); };
+  const wait = !!net && !over && net.ready[me()], win = match.score[me()] > match.score[me() ? 0 : 1], next = match.q >= 4 ? '延長へ' : `第${match.q + 1}クォーターへ`; h.next = () => { if (over) { demo(); setup(); return; } if (net) { net.ls.command({ k: 'ready' }); return; } match.nextPeriod(); opened(); }; h.room = () => { demo(); online.back(); }; h.again = () => { start(); }; h.title = () => { demo(); title(); };
   h.clips = () => { ui.clear(); play([...rec.clips], () => interval()); };
   const pts = [0, 1].flatMap((t) => match.box[t].map((b, i) => ({ b, n: match.o.teams[t].players[i], t, v: b.pts + (b.or + b.dr) * 1.1 + b.ast * 1.4 + (b.stl + b.blk) * 2 - b.to * 1.2 - (b.fga - b.fgm) * 0.6 }))).sort((x, y) => y.v + (match.score[y.t] > match.score[y.t ? 0 : 1] ? 4 : 0) - x.v - (match.score[x.t] > match.score[x.t ? 0 : 1] ? 4 : 0))[0];
   ui.show(`<section class="screen over stats2"><h2>${over ? (win ? '勝利！' : '敗戦…') : match.q === 2 ? 'ハーフタイム' : `${match.q > 4 ? qName(match.q) : `第${match.q}クォーター`}終了`}</h2>${lineScore()}${over && pts ? `<p class="mvp">この試合のMVP　<b>${esc(pts.n.name)}</b>（${esc(match.o.teams[pts.t].short)}）　${pts.b.pts}得点・${pts.b.or + pts.b.dr}リバウンド・${pts.b.ast}アシスト</p>` : ''}
-    <div class="row">${[0, 1].map((t) => btn(`b${t}`, esc(match.o.teams[t].short), boxTeam === t ? 'on' : '')).join('')}</div>${boxHtml(boxTeam)}<div class="row">${over ? btn('title', 'タイトルへ') + btn('again', 'もう一度') : ''}${rec.clips.length ? btn('clips', 'リプレイ') : ''}${btn('next', over ? '試合の準備へ' : next, 'primary')}</div></section>`, h, null, document.querySelector('.stats2') ? undefined : 'next');
+    <div class="row">${[0, 1].map((t) => btn(`b${t}`, esc(match.o.teams[t].short), boxTeam === t ? 'on' : '')).join('')}</div>${boxHtml(boxTeam)}<div class="row">${over ? btn('title', 'タイトルへ') + (net ? '' : btn('again', 'もう一度')) : ''}${rec.clips.length && (over || !net) ? btn('clips', 'リプレイ') : ''}${net && over ? btn('room', '部屋にもどる', 'primary') : btn('next', over ? '試合の準備へ' : wait ? '相手を待っています…' : next, 'primary', wait ? 'disabled' : '')}</div></section>`, h, null, document.querySelector('.stats2') ? undefined : net && over ? 'room' : 'next');
 }
+/** 次のクォーターの始まり */
+function opened() { ui.clear(); hud.wipe(); hud.say(qName(match.q), match.q === 3 ? '攻める向きが入れ替わります' : match.q > 4 ? '同点のため延長' : '', '', 1.4); }
 function pause() {
-  if (!live || view.show || match.phase === 'over' || match.phase === 'break') return; paused = true; touch.reset(); const back = () => { paused = false; ui.clear(); input.poll(0); };
+  if (!live || view.show || match.phase === 'over' || match.phase === 'break') return; if (net) { if (!net.paused && !net.intro) net.ls.command({ k: 'busy', v: true }); return; } paused = true; touch.reset(); const back = () => { paused = false; ui.clear(); input.poll(0); };
   ui.show(`<section class="screen over pausem"><h2>一時停止</h2><p style="margin:0">${qName(match.q)}　${clockText(match.clock)}　${esc(match.o.teams[0].short)} ${match.score[0]} - ${match.score[1]} ${esc(match.o.teams[1].short)}</p><div class="menu">${btn('back', '試合にもどる', 'primary')}${btn('box', 'スタッツ')}${btn('how', '遊び方')}${btn('config', '設定')}${btn('quit', '試合をやめる')}</div>${zoomRow()}</section>`,
-    { back, box: () => { let t: TeamId = 0; const sh = () => ui.show(`<section class="screen over"><h2>スタッツ</h2>${lineScore()}<div class="row">${[0, 1].map((i) => btn(`b${i}`, esc(match.o.teams[i].short), i === t ? 'on' : '')).join('')}</div>${boxHtml(t)}${btn('back', 'もどる', 'primary')}</section>`, { b0: () => { t = 0; sh(); }, b1: () => { t = 1; sh(); }, back: pause }, pause); sh(); }, how: () => how(pause), config: () => config(pause), quit: () => ask('試合をやめますか？', '途中の結果は残りません。', 'やめる', () => { demo(); title(); }, pause), ...zoomH(pause) }, back);
+    { back, box: () => stats(pause), how: () => how(pause), config: () => config(pause), quit: () => ask('試合をやめますか？', '途中の結果は残りません。', 'やめる', () => { demo(); title(); }, pause), ...zoomH(pause) }, back);
 }
+function stats(back: () => void, t: TeamId = me()) { ui.show(`<section class="screen over"><h2>スタッツ</h2>${lineScore()}<div class="row">${[0, 1].map((i) => btn(`b${i}`, esc(match.o.teams[i].short), i === t ? 'on' : '')).join('')}</div>${boxHtml(t)}${btn('back', 'もどる', 'primary')}</section>`, { b0: () => stats(back, 0), b1: () => stats(back, 1), back }, back); }
 function ask(q: string, note: string, yes: string, ok: () => void, no: () => void) { ui.show(`<section class="screen over"><h2>${q}</h2><p>${note}</p><div class="menu">${btn('no', 'もどる')}${btn('yes', yes, 'primary')}</div></section>`, { no, yes: ok }, no, 'no'); }
 const zoomBy = (d: number) => { settings.zoom = Math.round(Math.min(1, Math.max(0, settings.zoom + d)) * 10) / 10; saveSettings(); };
 const zoomRow = () => `<div class="row vol"><span class="lab">選手の大きさ</span>${btn('z-', '－')}<i style="--v:${settings.zoom * 100}%"></i><b>${Math.round(settings.zoom * 10)}</b>${btn('z+', '＋')}</div>`, zoomH = (re: () => void) => ({ 'z-': () => { zoomBy(-0.1); re(); }, 'z+': () => { zoomBy(0.1); re(); } });
@@ -149,50 +164,116 @@ function nextShow() { if (!view.show || cue) return; hud.wipe(); cue = { t: 0.24
 function stopShow() { view.show = null; queue = []; cue = null; pend = null; hud.replay(''); }
 document.getElementById('app')!.addEventListener('pointerdown', (e) => { if (view.show && !ui.open) { e.preventDefault(); e.stopPropagation(); nextShow(); } }, true);
 
+// ───────── オンライン対戦 ─────────
+const netEl = document.getElementById('net')!;
+let shown = false, waitWas = false, stall = 0, pace = 1 / 60;
+const online = new Online({
+  ui, title, ask, choice, start: startNet, lost: netLost, pickTeam: (now, ok, back) => pickTeam('あなたのチーム', now, '', ok, back),
+  card: (side, who, t, kit) => card(side, who, t, kit, side === 'me' ? 'me' : '', ''), court: (t) => { const c = courtOf(t); return `${HALL_NAME[c.hall]}・${WOOD_NAME[c.wood]}`; },
+});
+online.mine = pick.me;
+function startNet(s: NetStart) {
+  const l = online.link!, g = new NetGame(l.host ? 0 : 1, s.n, { teams: s.teams, rules: s.rules, minutes: s.opts.min, humans: [true, true], skill: 'normal', seed: s.seed, kits: s.kits }, 100);
+  hud.wipe(); ui.clear(); stopShow(); rec.reset(); shown = waitWas = false; net = g; homeSide = s.opts.court;
+  g.sendSnap = (f, x) => { l.send({ k: 'snap', n: s.n, f, s: x }); };
+  online.onSnap = (n, f, x) => { if (n === s.n) g.gotSnap(f, x); };
+  l.onBin = (u) => g.ls.recv(u, performance.now());
+  g.onSwap = () => { match = g.match; view.swap(match); };
+  g.onCmd = () => { if (document.querySelector('.npause')) netPause(); else if (g.waiting && document.querySelector('.stats2')) interval(); };
+  enter(g.match); stall = g.ls.heard = performance.now();
+}
+function endNet() {
+  if (net && online.link) for (let i = 0; i < 3; i++) online.link.sendBin(net.ls.packet(performance.now())); // 最後の操作が相手へ届くように
+  net = null; netEl.hidden = true; if (online.link) online.link.onBin = () => {};
+}
+function netLost(why: string) {
+  if (!net || net.over) return; // 結果が出た後なら、結果画面はそのまま見られる
+  demo(); online.leave();
+  ui.show(`<section class="screen over"><h2>対戦が終わりました</h2><p>${esc(why)}</p><div class="row">${btn('title', 'タイトルへ')}${btn('net', 'オンライン対戦へ', 'primary')}</div></section>`, { title, net: () => online.menu() }, title, 'net');
+}
+const netSend = () => online.link?.sendBin(net!.ls.packet(performance.now()));
+function netPause() {
+  if (!net) return; const mine = net.busy[me()], go = () => net?.ls.command({ k: 'busy', v: false });
+  ui.show(`<section class="screen over npause pausem"><h2>${mine ? '一時停止' : '相手が一時停止中'}</h2><p class="notes">${online.status}（往復 約${Math.round(net.ls.rtt)}ミリ秒）　止めておけるのは1分までです</p><div class="menu">${mine ? btn('go', '試合にもどる', 'primary') : ''}${btn('box', 'スタッツ')}${btn('how', '遊び方')}${btn('config', '設定')}${btn('quit', '試合をやめる')}</div>${zoomRow()}</section>`,
+    { go, box: () => stats(netPause), how: () => how(netPause), config: () => config(netPause), quit: () => ask('試合をやめますか？', '相手との対戦が終わります。', 'やめる', title, netPause), ...zoomH(netPause) }, mine ? go : null, mine ? 'go' : 'box');
+}
+/** オンライン対戦の1画面分。両方の操作がそろったコマだけを進める */
+function netFrame(dt: number, now: number) {
+  const g = net!, l = online.link; let pad = emptyPad(), moved = false;
+  acc = Math.min(0.25, acc + dt * g.ls.rate());
+  while (acc >= DT) {
+    g.ls.sample(() => (pad = ui.open || g.paused || view.show ? emptyPad() : readPad()));
+    if (!g.canStep()) { acc = Math.min(acc, DT); break; }
+    acc -= DT; g.step(); stall = now;
+    if (g.moved) { moved = true; stepped(pad); }
+  }
+  if (!moved && now - stall > 100) g.moved = false;
+  hud.lead = g.ls.delay * DT;
+  // 画面の書き換えが遅い端末では、その分も先送りに含める
+  pace += (dt - pace) * 0.05;
+  g.ls.tune(Math.max(l?.direct ? DIRECT_GAP : RELAY_GAP, pace * 1000), dt); netSend();
+  if (g.paused !== shown) { shown = g.paused; if (shown) netPause(); else if (!g.over) { editing = false; ui.clear(); } }
+  if (g.waiting !== waitWas) { waitWas = g.waiting; if (!waitWas) opened(); }
+  if ((g.waiting || (g.over && match.pt > 1.8)) && !ui.open && !view.show && !cue) { if (g.over || match.q === 2) boxTeam = me(); interval(); }
+  const quiet = now - g.ls.heard; netEl.hidden = g.over || quiet < 800;
+  if (!netEl.hidden) { const t = `相手の通信を待っています… ${Math.max(0, Math.ceil((60000 - quiet) / 1000))}`; if (netEl.textContent !== t) netEl.textContent = t; }
+  if (quiet > 60000) netLost('相手との接続が切れました。');
+}
+addEventListener('keydown', (e) => online.key(e.key));
+
 // ───────── 進行 ─────────
 input.onUi = (a) => {
   if (view.show && !ui.open) { if (a === 'ok' || a === 'back' || a === 'pause') nextShow(); return; }
   if (!ui.open) { if (a === 'pause') pause(); return; }
   if (a === 'ok') ui.ok(); else if (a === 'back' || a === 'pause') ui.onBack?.(); else ui.move(a === 'left' ? -1 : a === 'right' ? 1 : 0, a === 'up' ? -1 : a === 'down' ? 1 : 0);
 };
-input.onLost = () => { if (live && !paused && !ui.open) pause(); }; document.addEventListener('visibilitychange', () => { if (document.hidden) input.onLost(); });
+input.onLost = () => { if (live && !paused && !ui.open) pause(); }; document.addEventListener('visibilitychange', () => { if (!document.hidden) return; input.onLost(); if (net) { net.ls.sample(emptyPad); netSend(); } });
 touch.onPause = pause; touch.onEdit = () => {}; touch.onZoom = zoomBy;
 addEventListener('keydown', (e) => { if (live && !ui.open && (e.key === '+' || e.key === '=' || e.key === ';')) zoomBy(0.1); else if (live && !ui.open && (e.key === '-' || e.key === '_')) zoomBy(-0.1); });
 const resize = () => { layoutStage(); view.resize(stage.w, stage.h); }; addEventListener('resize', resize);
 /** 画面の上・右を基準にした入力を、カメラの向きに合わせてコートの向きへ直す */
 function turn(p: Pad): Pad { const c = Math.cos(view.yaw), s = Math.sin(view.yaw), f = (x: number, z: number): [number, number] => [x * c - z * s, x * s + z * c]; [p.mx, p.mz] = f(p.mx, p.mz); [p.ax, p.az] = f(p.ax, p.az); return p; }
 let guard = 0; // メニューを閉じた直後の押しっぱなしを、試合の操作にしない
-function tick() {
-  let pad = emptyPad(); if (live) { pad = turn(input.read()); if (guard > 0) { if (pad.pass || pad.shoot || pad.move || pad.lob) { pad.pass = pad.shoot = pad.move = pad.lob = pad.call = false; } else guard = 0; } }
-  match.step([live ? pad : null, null]); rec.push(match);
-  const home: TeamId = live && pick.host === 'you' ? 1 : 0;
+function readPad(): Pad {
+  const pad = turn(input.read()); if (guard > 0) { if (pad.pass || pad.shoot || pad.move || pad.lob) { pad.pass = pad.shoot = pad.move = pad.lob = pad.call = false; } else guard = 0; }
+  return pad;
+}
+function tick() { const pad = live ? readPad() : emptyPad(); match.step([live ? pad : null, null]); stepped(pad); }
+/** 1コマ進んだ後の、音、表示、録画 */
+function stepped(pad: Pad) {
+  rec.push(match);
   for (const e of match.ev) {
     if (e.type === 'swish' || e.type === 'dunk') view.hit(match.ball.x > 0, e.type === 'dunk'); if (!live) continue;
-    sound.event(e, home); hud.event(e, match); if (e.type === 'score' && !e.ft && settings.replay && (e.buzzer || e.kind === 'dunk')) pend = { t: 0, kind: e.buzzer ? 'buzzer' : 'dunk', title: e.buzzer ? 'ブザービーター' : 'ダンク', note: `${match.p[e.id].info.name}　${match.o.teams[e.team].short}` };
+    sound.event(e, homeSide); hud.event(e, match); if (e.type === 'score' && !e.ft && settings.replay && (e.buzzer || e.kind === 'dunk')) pend = { t: 0, kind: e.buzzer ? 'buzzer' : 'dunk', title: e.buzzer ? 'ブザービーター' : 'ダンク', note: `${match.p[e.id].info.name}　${match.o.teams[e.team].short}` };
   }
   match.ev = [];
-  if (pend && (pend.t += DT) >= 1.05) { const p = pend, c = rec.cut(match, p.t, p.kind, p.title, p.note); pend = null; hud.wipe(); cue = { t: 0.24, f: () => play([c], () => {}) }; }
-  if (live) view.target = match.ball.owner === match.ctrl[0] && match.phase !== 'ft' ? (match.target(match.p[match.ctrl[0]], pad)?.id ?? -1) : -1;
-  if (match.phase === 'break' || match.phase === 'over') { if (live) { if (match.pt > 1.8 && !pend && !cue && !view.show && !ui.open) { if (match.phase === 'over' || match.q === 2) boxTeam = 0; interval(); } } else if (match.phase === 'over') demo(); else match.nextPeriod(); }
+  if (pend && (pend.t += DT) >= 1.05) { const p = pend, c = rec.cut(match, p.t, p.kind, p.title, p.note); pend = null; if (!net) { hud.wipe(); cue = { t: 0.24, f: () => play([c], () => {}) }; } }
+  if (live) { const c = match.ctrl[me()]; view.target = match.ball.owner === c && match.phase !== 'ft' ? (match.target(match.p[c], pad)?.id ?? -1) : -1; }
+  if (!net && (match.phase === 'break' || match.phase === 'over')) { if (live) { if (match.pt > 1.8 && !pend && !cue && !view.show && !ui.open) { if (match.phase === 'over' || match.q === 2) boxTeam = 0; interval(); } } else if (match.phase === 'over') demo(); else match.nextPeriod(); }
 }
-function song() { if (!live) return sound.song('menu'); if (match.phase === 'over') return sound.song(match.score[0] > match.score[1] ? 'win' : 'lose'); if (match.phase === 'break') return sound.song('half'); sound.song('match', ui.open || paused ? 0.5 : 0.62); }
+function song() { if (!live) return sound.song('menu'); if (match.phase === 'over') return sound.song(match.score[me()] > match.score[me() ? 0 : 1] ? 'win' : 'lose'); if (match.phase === 'break') return sound.song('half'); sound.song('match', ui.open || paused ? 0.5 : 0.62); }
 let last = performance.now(), wasOpen = true;
 function frame(now: number) {
   requestAnimationFrame(frame); const dt = Math.min(0.1, (now - last) / 1000); if (!quality.shouldDraw(now)) return; last = now; quality.measure(dt); input.poll(dt);
   if (wasOpen && !ui.open) guard = 1; wasOpen = ui.open;
   if (cue) { cue.t -= dt; if (cue.t <= 0) { const f = cue.f; cue = null; f(); } }
-  let shown = dt; const hold = paused || (live && ui.open && match.phase !== 'break' && match.phase !== 'over');
+  let shown = dt; const hold = net ? false : paused || (live && ui.open && match.phase !== 'break' && match.phase !== 'over');
   if (view.show) { shown = view.show.step(dt); if (view.show.hit) { view.hit(view.show.clip.m.ball.x > 0, view.show.clip.kind === 'dunk'); sound.play(view.show.clip.kind === 'dunk' ? 'dunk' : 'swish', 0.6); } if (view.show.done) nextShow(); }
-  else if (!hold && !cue) { acc = Math.min(acc + dt, 0.1); while (acc >= DT) { acc -= DT; tick(); if (cue || view.show || (live && ui.open)) { acc = 0; break; } } }
-  view.render(view.show ? 0 : hold ? 1 : acc / DT, hold && !view.show ? 0 : shown);
-  const playing = live && !ui.open && !view.show; if (live) hud.update(match, view, input, dt, 0, playing); touch.update(playing && input.device === 'touch', match.ctl ? match.poss === 0 : match.phase === 'inbound' || match.phase === 'ft' ? match.poss === 0 : false, editing);
+  if (net) netFrame(dt, now);
+  else if (!view.show && !hold && !cue) { acc = Math.min(acc + dt, 0.1); while (acc >= DT) { acc -= DT; tick(); if (cue || view.show || (live && ui.open)) { acc = 0; break; } } }
+  const still = net ? !net.moved && !net.intro : hold;
+  view.render(view.show ? 0 : still ? 1 : Math.min(1, acc / DT), still && !view.show ? 0 : shown);
+  const playing = live && !ui.open && !view.show; if (live) hud.update(match, view, input, still ? 0 : dt, me(), playing); touch.update(playing && input.device === 'touch', (match.ctl || match.phase === 'inbound' || match.phase === 'ft') && match.poss === me(), editing);
   sound.scene(live ? match : null, view.cheer, dt); song();
 }
 async function boot() {
   ui.show('<section class="screen over"><p>準備しています…</p></section>', {});
   try { await loadBody(); } catch (e) { console.warn(e); fail('選手の体を読み込めませんでした', '通信を確かめてから、開き直してください。iPhoneはiOS 16.4以降が必要です。'); return; }
   view.dressed(); resize(); quality.apply(); demo(); title(); requestAnimationFrame(frame);
+  // 招待のリンクから開いたとき
+  const invite = new URLSearchParams(location.search).get('room'); if (invite) { history.replaceState(null, '', location.pathname); if (/^\d{6}$/.test(invite)) online.join(invite); }
   if (__SW__ && 'serviceWorker' in navigator && location.protocol === 'https:') void navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 void boot();
-if (import.meta.env.DEV) Object.assign(window, { five: { get match() { return match; }, view, tick, settings } });
+// 自動の確認から状態を見るための口
+Object.assign(window, { five: { get match() { return match; }, get net() { return net; }, get online() { return online; }, view, tick, settings } });

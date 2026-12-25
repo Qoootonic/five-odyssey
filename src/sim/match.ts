@@ -41,7 +41,7 @@ export class Match {
   ftn = 0; ftOf = 0; idle: [number, number] = [0, 0]; press: [number, number] = [0, 0];
   /** 最後にパスを出した選手（アシスト用）と、その後の時間 */ passer = -1; passT = 9;
   prev: [Pad, Pad] = [emptyPad(), emptyPad()];
-  screen: [number, number] = [-1, -1]; help: [number, number] = [0, 0]; lastTiming = -9; timingT = 9;
+  screen: [number, number] = [-1, -1]; help: [number, number] = [0, 0]; lastTiming = -9; timingT = 9; /** そのシュートを打った側 */ timingBy: TeamId = 0;
   ev: Ev[] = [];
   /** 直前の大きな場面（リプレイ用） */
   constructor(o: Opts) {
@@ -367,7 +367,7 @@ export class Match {
   /** 離したタイミングの良さ。[倍率, ぴったりか] */
   timing(p: Player, t: number): [number, boolean] {
     const e = Math.abs(t - T_IDEAL), k = { easy: 1.35, normal: 1, hard: 0.8 }[this.o.skill], s = this.rt(p, 'mid') * 0.00018;
-    this.lastTiming = t - T_IDEAL; this.timingT = 0;
+    this.lastTiming = t - T_IDEAL; this.timingT = 0; this.timingBy = p.team;
     return e < (0.026 + s) * k ? [1.45, true] : e < (0.07 + s) * k ? [1.08, false] : e < 0.13 * k ? [0.72, false] : [0.34, false];
   }
 

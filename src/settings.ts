@@ -21,10 +21,12 @@ export interface Settings {
   dash: 'flick' | 'always' | 'far';
   /** 選手の大きさ（カメラの近さ）。0=一番引き、1=一番寄り */
   zoom: number;
+  /** オンライン対戦で直接つながず、いつも中継を使う */
+  relayOnly: boolean;
 }
 export const DEFAULT_POS: Settings['pos'] = { stick: [0.15, 0.7], btns: [0.86, 0.66], dash: [0.69, 0.84] };
 const KEY = 'five-odyssey:settings';
-export const settings: Settings = { quality: 'auto', skill: 'normal', touch: 'puni', size: 1, opacity: 0.6, pos: structuredClone(DEFAULT_POS), vBgm: 0.6, vFx: 0.8, bankName: '', replay: true, dash: 'flick', zoom: 0.5 };
+export const settings: Settings = { quality: 'auto', skill: 'normal', touch: 'puni', size: 1, opacity: 0.6, pos: structuredClone(DEFAULT_POS), vBgm: 0.6, vFx: 0.8, bankName: '', replay: true, dash: 'flick', zoom: 0.5, relayOnly: false };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* 初期値で続行 */ }
 if (typeof settings.zoom !== 'number' || !(settings.zoom >= 0 && settings.zoom <= 1)) settings.zoom = 0.5;
 export function saveSettings() { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* 保存なしで続行 */ } }

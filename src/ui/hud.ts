@@ -11,6 +11,8 @@ export const qName = (q: number) => (q > 4 ? `延長${q > 5 ? q - 4 : ''}` : `${
 export const clockText = (s: number) => (s < 60 ? (Math.ceil(s * 10) / 10).toFixed(1) : `${Math.floor(Math.ceil(s) / 60)}:${String(Math.ceil(s) % 60).padStart(2, '0')}`);
 export class Hud {
   private root: HTMLElement; private el: Record<string, HTMLElement> = {}; private cache: Record<string, string> = {}; private timer = 0; private queue: { big: string; small: string; cls: string; t: number; c: string }[] = []; private wipeEl = document.getElementById('wipe')!; private colors = ['', ''];
+  /** オンラインでは操作が少し後のコマに効く。その秒数だけ、シュートの目盛りを先に進めて見せる */
+  lead = 0;
   constructor(root: HTMLElement) { this.root = root; }
   build(m: Match) {
     const k = kitsOf(m.o); this.colors = k.map((q) => q.shirt);
@@ -39,8 +41,8 @@ export class Hud {
     const c = m.p[m.ctrl[me]], ball = m.owner();
     for (const t of [0, 1] as TeamId[]) { const g = this.el[`tag${t}`], q = m.p[m.ctrl[t]]; g.hidden = !show || !m.o.humans[t] || !q; if (g.hidden) continue; const at = view.screenOf(q.id); g.style.transform = `translate(${at.x * stage.w}px,${at.y * stage.h}px) translate(-50%,-100%)`; this.set(`nm${t}`, `${q.info.no} ${q.info.name.split(/[・ 　]/).at(/[一-龥]/.test(q.info.name) ? 0 : -1)}`); }
     // シュートの目盛り。黄色の所で離すとよい
-    const sh = show && c && ball === c && (c.st === 'jumper' || c.st === 'ftshot') && !c.aim ? c : null; this.el.meter.hidden = !sh; if (sh) { const at = view.screenOf(sh.id, 1.5), W = T_LAND; this.el.meter.style.transform = `translate(${at.x * stage.w + 44}px,${at.y * stage.h - 45}px)`; this.el.meter.style.setProperty('--b', `${(T_IDEAL / W) * 100}%`); this.el.pin.style.bottom = `${Math.min(1, sh.t / W) * 100}%`; }
-    const tm = this.el.timing; tm.hidden = !(show && m.timingT < 0.9); if (!tm.hidden && c) { const d = m.lastTiming, a = Math.abs(d); this.set('timing', a < 0.035 ? 'ピッタリ！' : d < 0 ? (a > 0.13 ? '早すぎ' : '少し早い') : a > 0.13 ? '遅すぎ' : '少し遅い'); tm.className = `timing ${a < 0.035 ? 'good' : a < 0.085 ? 'fair' : ''}`; }
+    const sh = show && c && ball === c && (c.st === 'jumper' || c.st === 'ftshot') && !c.aim ? c : null; this.el.meter.hidden = !sh; if (sh) { const at = view.screenOf(sh.id, 1.5), W = T_LAND; this.el.meter.style.transform = `translate(${at.x * stage.w + 44}px,${at.y * stage.h - 45}px)`; this.el.meter.style.setProperty('--b', `${(T_IDEAL / W) * 100}%`); this.el.pin.style.bottom = `${Math.min(1, (sh.t + this.lead) / W) * 100}%`; }
+    const tm = this.el.timing; tm.hidden = !(show && m.timingT < 0.9 && m.timingBy === me); if (!tm.hidden && c) { const d = m.lastTiming, a = Math.abs(d); this.set('timing', a < 0.035 ? 'ピッタリ！' : d < 0 ? (a > 0.13 ? '早すぎ' : '少し早い') : a > 0.13 ? '遅すぎ' : '少し遅い'); tm.className = `timing ${a < 0.035 ? 'good' : a < 0.085 ? 'fair' : ''}`; }
     if (c) { this.set('mename', `${c.info.no}　${c.info.name}　反則${m.box[c.team][c.who].pf}`); this.el.mest.style.width = `${c.stamina * 100}%`; this.el.mest.className = c.stamina < 0.35 ? 'low' : ''; } this.el.me.hidden = !show;
     const attack = m.ctl ? m.poss === me : false, dev = input.device; this.root.classList.toggle('touch', dev === 'touch');
     if (dev !== 'touch') { const key = (a: 'pass' | 'shoot' | 'move' | 'lob' | 'dash' | 'call') => `<kbd>${esc(dev === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a]))}</kbd>`; this.set('help', `${key('pass')}${attack ? 'パス' : '選手切替'}　${key('shoot')}${attack ? 'シュート（押して、黄色で離す）' : 'ブロック・リバウンド'}　${key('move')}${attack ? 'ドリブル技' : 'スティール'}<br>${key('lob')}${attack ? '浮き球のパス' : '体を寄せる'}　${key('dash')}ダッシュ　${key('call')}${attack ? 'スクリーンを呼ぶ' : '味方に寄らせる'}`, true); }
