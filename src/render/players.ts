@@ -3,7 +3,7 @@ import type { Match } from '../sim/match.ts';
 import type { Player } from '../sim/types.ts';
 import { angDiff, clamp, hyp } from '../sim/util.ts';
 import { kitsOf, type Kit } from '../ui/kit.ts';
-import { BN, dress, lookOf, makeRig, REF_LOOK, setLod, type Rig } from './body.ts';
+import { BN, dress, lookOf, makeRig, REF_LOOK, setLod, wear, type Rig } from './body.ts';
 
 const N = 12; // 選手10 + 審判2
 interface Pose { hip: number; pitch: number; roll: number; twist: number; leg: [number, number]; knee: [number, number]; spread: number; arm: [number, number]; abd: [number, number]; elbow: [number, number]; head: number }
@@ -121,5 +121,6 @@ export class PlayersView {
         set(up, sh, el); set(up + 1, el, hd); node(up + 2, W[up + 1], down(up + 1, up + 2), b.dribble && j === main ? -0.55 : 0, 0, 0);
       } else { node(up + 1, W[up], down(up, up + 1), -o.elbow[j], 0, 0); node(up + 2, W[up + 1], down(up + 1, up + 2), -0.12, 0, 0); }
     }
+    wear(r);
   }
 }

@@ -51,12 +51,38 @@ lkey = lambda k: re.sub(r'\s', '', k) if re.search('[ぁ-ヶ一-龥]', k) else u
 if os.path.exists(f'{R}/private/looks.txt'):
     for l in open(f'{R}/private/looks.txt', encoding='utf8'):
         if '=' in l and l[0] != '#': k, v = l.rsplit('=', 1); LOOKS[lkey(k)] = (v.strip().split(',') + ['', '', ''])[:7]
-used = set()
+# 上書き：髪型・体つき・ひげの形・肌を、種類ごとに名前を並べて書く
+OVER = [{}, {}, {}, {}]
+if os.path.exists(f'{R}/private/looks2.txt'):
+    sec = -1
+    for l in open(f'{R}/private/looks2.txt', encoding='utf8'):
+        if l[0] == '[': sec += 1
+        elif '=' in l and l[0] != '#': k, v = l.strip().split('=', 1); OVER[sec].update({lkey(n): int(k) for n in v.split('|')})
+FALLBACK = {0: [2, 6, 13, 12, 14, 5, 10, 16, 11, 1], 1: [2, 16, 13, 6, 1, 2, 16, 12, 10, 11], 2: [1, 12, 8, 5, 4, 7, 3, 9, 14, 0, 17], 3: [1, 12, 8, 4, 9, 7, 3, 0, 17, 14, 15]}
+def dress(t):
+    """同じチームの中で、髪型・ひげ・体つきの組み合わせが重ならないように決める。特徴が分かる選手を先に決める"""
+    n = {}; seen = set()
+    for p in sorted(t['players'], key=lambda p: '_k' not in p or p['_k'] is None):
+        key, k = p.pop('_key'), p.pop('_k'); jp = p.pop('_jp'); s = p['skin']; big = p['pos'] in ('PF', 'C'); lk = lkey(key)
+        if k: st, be, ba, fa = k
+        else:
+            L = FALLBACK[1 if jp else 0 if s <= 1 else 2 if s == 2 else 3]; st = OVER[0].get(lk); ba = int(h(key, 'band') % 100 < 9); fa = h(key, 'jaw') % 4
+            if st is None: st = min(range(len(L)), key=lambda i: (n.get(L[i], 0) + i * .13 + (h(key, str(i)) % 100) / 60, i)); st = L[st]
+            be = (.3 if h(key, 'be') % 100 < 22 else 0) if jp else 0 if h(key, 'be') % 100 < 30 else .35 + (h(key, 'bd') % 60) / 100
+        st = OVER[0].get(lk, st); bt = OVER[2].get(lk, [1, 2, 4, 1, 2, 3][h(key, 'bt') % 6] if be else 0)
+        bs = [-1, 0, 1, 2, 3, 0, 3, 1] if big else [-1, 0, 1, -2, 0, 1, -1, 3]; bu = OVER[1].get(lk, bs[h(key, 'bu') % 8]); i = 0
+        while (st, bt, bu, s) in seen and i < 12:  # 重なったら、体つきかひげの形を変える
+            i += 1
+            if lk not in OVER[1]: bu = bs[(h(key, 'bu') + i) % 8]
+            elif lk not in OVER[2]: be = be or .4; bt = [1, 2, 4, 3][i % 4]
+        seen.add((st, bt, bu, s)); n[st] = n.get(st, 0) + 1; p['look'] = [st, round(be, 2), ba, fa, bu, bt]
+used = set(); KNOWN = set()
 def pack(no, name, pos, cm, r, key, jp):
-    s = [0, 0, 1, 1, 2] if jp else [1, 2, 3, 4, 4, 3, 4, 2]
+    lk = lkey(key); KNOWN.add(lk); s = [OVER[3][lk]] if lk in OVER[3] else [0, 1, 1, 1] if jp else [0, 1, 2, 3, 4, 3, 4, 2] if re.search('[ァ-ヶ一-龥]', key) else [2, 3, 3, 4]
     d = dict(no=no, name=name, pos=pos, cm=cm, r=[clamp(r[k]) for k in KEYS], skin=s[h(key, 'skin') % len(s)], hair=h(key, 'hair') % 6)
-    if (lk := lkey(key)) in LOOKS:
-        used.add(lk); sk, st, be, ba, hc, fa, ht = LOOKS[lk]; d['cm'] = int(ht or cm); d['skin'] = int(sk); d['hair'] = int(hc or 0); d['look'] = [int(st), float(be), int(ba), int(fa or 0)]  # 髪型、ひげ、ヘアバンド、輪郭
+    d |= dict(_key=key, _k=None, _jp=jp)
+    if lk in LOOKS:
+        used.add(lk); sk, st, be, ba, hc, fa, ht = LOOKS[lk]; d['cm'] = int(ht or cm); d['skin'] = int(sk); d['hair'] = int(hc or 0); d['_k'] = [int(st), float(be), int(ba), int(fa or 0)]  # 髪型、ひげ、ヘアバンド、輪郭
     return d
 def label(p): return ['PG', 'SG', 'SF', 'PF', 'C'][p - 1]
 
@@ -119,11 +145,11 @@ def lineup(t):
     five.sort(key=lambda p: (POS[p['pos']], p['cm']))
     t['players'] = five + [p for p in ps if p not in five]
     for p in t['players']: p.pop('_o', None)
-for t in teams: lineup(t)
+for t in teams: lineup(t); dress(t)
 assert len({t['id'] for t in teams}) == len(teams) and len({t['code'] for t in teams}) == len(teams)
 for t in teams: assert len(t['players']) >= 9, (t['name'], len(t['players']))
 for t in teams:
     for p in t['players']: assert p['name'] not in real, p
 with open(f'{R}/src/data/teams.json', 'w', encoding='utf8') as o: o.write('[\n' + ',\n'.join(json.dumps(t, ensure_ascii=False, separators=(',', ':')) for t in teams) + '\n]\n')
-print('特徴を付けた選手', len(used), '名簿にいない', sorted(set(LOOKS) - used))
+print('特徴を付けた選手', len(used), '名簿にいない', sorted(set(LOOKS) - used), '上書きの名前ちがい', sorted(k for o in OVER for k in o if k not in KNOWN))
 print(len(teams), sum(len(t['players']) for t in teams), '読めなかった行', bad[:5])
