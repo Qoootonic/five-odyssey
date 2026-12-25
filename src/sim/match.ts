@@ -21,7 +21,7 @@ const LEVEL = 76;
 /** 人の操作に対する手加減。steal=人のスティールとパスカット、fin=人のシュート、ai=コンピュータのシュート */
 const EASE = { easy: { steal: 1, fin: 1, ai: 0.88 }, normal: { steal: 0.6, fin: 0.9, ai: 1.06 }, hard: { steal: 0.42, fin: 0.86, ai: 1.12 } };
 const emptyBox = (): Box => ({ min: 0, pts: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, or: 0, dr: 0, ast: 0, stl: 0, blk: 0, to: 0, pf: 0, pm: 0 });
-const SHOOT = ['jumper', 'layup', 'dunk', 'ftshot'];
+export const SHOOT = ['jumper', 'layup', 'dunk', 'ftshot'];
 const BUSY = [...SHOOT, 'block', 'pass', 'steal', 'fake', 'stagger', 'fall', 'hang'];
 
 export class Match {
@@ -96,7 +96,7 @@ export class Match {
     }
     this.ctrl = [4, 9];
   }
-  private place(p: Player, x: number, z: number) { p.x = p.ox = p.tx = x; p.z = p.oz = p.tz = z; p.y = p.oy = p.vx = p.vy = p.vz = 0; this.set(p, 'run'); p.lane = 0; }
+  place(p: Player, x: number, z: number) { p.x = p.ox = p.tx = x; p.z = p.oz = p.tz = z; p.y = p.oy = p.vx = p.vy = p.vz = 0; this.set(p, 'run'); p.lane = 0; }
   practiceReset() {
     this.phase = 'live'; this.pt = 0; this.whistled = false; this.shot = 24; this.t8 = 0; this.hold = false; this.restart = null; this.timeUp = false;
     this.p.forEach((p) => this.place(p, p.team ? 8.2 : 5.5 + (p.id ? 3 : 0), p.team ? 0 : p.id ? (p.id % 2 ? 4.5 : -4.5) : 0));
@@ -325,15 +325,15 @@ export class Match {
   private after(r: Restart) { this.phase = 'dead'; this.pt = -1.5; this.restart = r; this.ctl = false; this.whistled = true; }
 
   // ───────── フリースロー
-  private ftSetup() {
+  ftSetup() {
     const r = this.restart as Extract<Restart, { type: 'ft' }>, t = r.team, R = this.R, s = this.dir[t], sh = this.p[r.shooter];
     this.pt = 0; this.poss = t; this.ctl = false; this.shot = 24;
     this.place(sh, s * (R.hl - R.ft - 0.25), 0); sh.face = s > 0 ? 0 : Math.PI; this.ctrl[t] = sh.id;
     const lane = (p: Player, u: number, side: number) => { this.place(p, s * (R.hl - u), side * (R.lane + 0.45)); p.face = side > 0 ? -Math.PI / 2 : Math.PI / 2; };
     const d = this.team(opp(t)).sort((a, b) => b.info.cm - a.info.cm), a = this.team(t).filter((p) => p !== sh).sort((x, y) => y.info.cm - x.info.cm);
-    [[2.2, 1], [2.2, -1], [4.3, 1]].forEach(([u, g], i) => lane(d[i], u, g)); [[3.25, 1], [3.25, -1]].forEach(([u, g], i) => lane(a[i], u, g));
+    [[2.2, 1], [2.2, -1], [4.3, 1]].forEach(([u, g], i) => d[i] && lane(d[i], u, g)); [[3.25, 1], [3.25, -1]].forEach(([u, g], i) => a[i] && lane(a[i], u, g));
     d.slice(3).concat(a.slice(2)).forEach((p, i) => { this.place(p, s * (R.hl - R.rim - R.arc - 1), [-3, -1, 1, 3][i]); p.face = sh.face; });
-    this.ctrl[opp(t)] = d[0].id;
+    if (d[0]) this.ctrl[opp(t)] = d[0].id;
     Object.assign(this.ball, { st: 'held', owner: sh.id, dribble: false, used: true, shot: null, reb: -1, last: t }); sh.think = 0; sh.aim = 0;
   }
   private stepFt(pad: Pad | null, prev: Pad) {
@@ -342,7 +342,7 @@ export class Match {
       if (sh.st !== 'ftshot') {
         const go = pad ? pad.shoot && !prev.shoot && this.pt > 0.5 : this.pt > 1.5;
         if (go) { this.set(sh, 'ftshot', 0.9); sh.think = T_IDEAL + this.rng.gauss() * 0.035; }
-        else if (this.pt > this.R.ftSec) { this.say(`${this.R.ftSec}秒バイオレーション`, 'フリースローの時間切れ', r.team); this.ev.push({ type: 'whistle' }); this.bx(sh).fta++; b.st = 'loose'; b.owner = -1; this.ftNext(false); }
+        else if (this.pt > this.R.ftSec && !this.o.practice) { this.say(`${this.R.ftSec}秒バイオレーション`, 'フリースローの時間切れ', r.team); this.ev.push({ type: 'whistle' }); this.bx(sh).fta++; b.st = 'loose'; b.owner = -1; this.ftNext(false); }
       } else if (pad ? !pad.shoot || sh.t > 0.85 : sh.t >= sh.think) {
         const [f, ok] = pad ? this.timing(sh, sh.t) : [1, false]; this.release(sh, 'jumper', ok ? 1.25 : f > 0.9 ? 1.02 : f, ok, true);
       }

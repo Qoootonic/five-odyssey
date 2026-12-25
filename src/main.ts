@@ -14,11 +14,15 @@ import { QualityCtl } from './render/quality.ts';
 import { Recorder, ReplayPlayer, type Clip } from './render/replay.ts';
 import { View } from './render/view.ts';
 import { DEFAULT_POS, saveSettings, settings, type SkillId } from './settings.ts';
-import { DT, Match, stat, teamPower } from './sim/match.ts';
+import { alive, day, finish, inPool, newComp, nextGame, POOLS, report, result, skip, type Best, type Comp, type CompKind, type PoolId } from './modes/comp.ts';
+import { Drill, DRILLS, type Act, type DrillDef } from './modes/drill.ts';
+import { dropComp, dropMid, loadComp, loadMid, saveComp, saveMid } from './save.ts';
+import { DT, Match, overall, stat, teamPower } from './sim/match.ts';
 import { emptyPad, type Pad } from './sim/pad.ts';
 import type { RuleId } from './sim/rules.ts';
 import type { Box, League, TeamData, TeamId } from './sim/types.ts';
 import { lum } from './ui/color.ts';
+import { bracketView, leaderView, schedule, standings } from './ui/comp.ts';
 import { esc, Nav } from './ui/dom.ts';
 import { clockText, Hud, qName } from './ui/hud.ts';
 import { autoKits, clash, kitsFor, kitSvg } from './ui/kit.ts';
@@ -51,14 +55,16 @@ const host = () => team(pick.host === 'me' ? pick.me : pick.you);
 function dressUp() { const h = pick.host === 'me', [a, b] = h ? autoKits(team(pick.me), team(pick.you)) : autoKits(team(pick.you), team(pick.me)); pick.kits = h ? [a, b] : [b, a]; }
 
 // ───────── 画面 ─────────
+/** 大会の試合。done は結果を大会に入れたか */
+let game: { c: Comp; done: boolean } | null = null, drill: Drill | null = null;
 function demo() {
-  endNet(); live = paused = false; stopShow(); const a = any(); let b = any(); while (b === a || b.league !== a.league) b = any();
+  endNet(); game = drill = null; view.marks = []; live = paused = false; stopShow(); const a = any(); let b = any(); while (b === a || b.league !== a.league) b = any();
   match = new Match({ teams: [a, b], rules: a.league === 'NBA' ? 'NBA' : 'FIBA', minutes: 5, humans: [false, false], skill: 'normal', seed: (Math.random() * 1e9) | 0, kits: autoKits(a, b) }); view.attract = true; view.setMatch(match, a); hud.clear(); quality.settle();
 }
 function title() {
   if (live || !match) demo(); online.leave();
-  ui.show(`<section class="screen title"><h1 class="logo">FIVE<br>ODYSSEY<small>ファイブ・オデッセイ</small></h1><div class="menu">${btn('play', 'エキシビション', 'primary')}${btn('net', 'オンライン対戦')}${btn('how', '遊び方')}${btn('config', '設定')}
-    <span class="keys" ${input.device === 'touch' ? 'hidden' : ''}>矢印キー／スティックで選び、<kbd>${esc(keyName(input.bind.key.pass))}</kbd><kbd>${esc(padName(input.bind.pad.pass))}</kbd>で決定</span></div></section>`, { play: setup, net: () => online.menu(), how: () => how(title), config: () => config(title) }, null, 'play');
+  ui.show(`<section class="screen title"><h1 class="logo">FIVE<br>ODYSSEY<small>ファイブ・オデッセイ</small></h1><div class="menu">${btn('play', 'エキシビション', 'primary')}${btn('cup', 'トーナメント')}${btn('league', 'リーグ戦')}${btn('drill', '練習')}${btn('net', 'オンライン対戦')}${btn('how', '遊び方')}${btn('config', '設定')}
+    <span class="keys" ${input.device === 'touch' ? 'hidden' : ''}>矢印キー／スティックで選び、<kbd>${esc(keyName(input.bind.key.pass))}</kbd><kbd>${esc(padName(input.bind.pad.pass))}</kbd>で決定</span></div></section>`, { play: setup, cup: () => compMenu('cup'), league: () => compMenu('league'), drill: drillMenu, net: () => online.menu(), how: () => how(title), config: () => config(title) }, null, 'play');
 }
 const BARS: [string, (t: TeamData) => number][] = [['攻撃', (t) => mean(t, (p) => (stat(p, 'ins') + stat(p, 'mid') + stat(p, 'pas')) / 3)], ['3点', (t) => mean(t, (p) => stat(p, 'tri'))], ['守備', (t) => mean(t, (p) => (stat(p, 'def') + stat(p, 'stl') + stat(p, 'blk')) / 3)], ['リバウンド', (t) => mean(t, (p) => stat(p, 'reb'))], ['速さ', (t) => mean(t, (p) => stat(p, 'spd'))]];
 const mean = (t: TeamData, f: (p: TeamData['players'][0]) => number) => t.players.slice(0, 8).reduce((s, p) => s + f(p), 0) / 8;
@@ -95,9 +101,11 @@ function start() {
   }, 240);
 }
 /** コートに入って試合を始める */
-function enter(m: Match) {
+function enter(m: Match, again = false) {
   const { teams, rules, minutes } = m.o, home = teams[homeSide];
-  match = m; view.attract = false; view.setMatch(m, home); hud.build(m); live = true; paused = false; acc = 0; hud.lead = 0; quality.settle(); touch.reset();
+  match = m; view.attract = false; view.setMatch(m, home); hud.build(m); live = true; paused = false; acc = 0; hud.lead = 0; quality.settle(); touch.reset(); if (drill) return;
+  if (again) { hud.say('試合の続き', `${qName(m.q)}　残り ${clockText(m.clock)}`, '', 1.6); return; }
+  if (game) { const n = nextGame(game.c); if (n) hud.say(n.name, n.note, '', 1.6); }
   hud.say(`${teams[0].short}　対　${teams[1].short}`, `${HALL_NAME[courtOf(home).hall]}　${rules === 'NBA' ? 'NBAルール' : '国際ルール'}　${minutes}分×4`, '', 1.6); hud.say('ジャンプボール', `ボールが上がりきる所で${input.device === 'touch' ? '画面の右側を長押し' : 'シュートボタン'}`, '', 1.4);
 }
 function boxHtml(t: TeamId) {
@@ -110,18 +118,19 @@ let boxTeam: TeamId = 0;
 /** クォーターの合間、試合終了、スタッツ */
 function interval() {
   const over = match.phase === 'over', h: Record<string, () => void> = {}, redo = () => interval(); for (const t of [0, 1] as TeamId[]) h[`b${t}`] = () => { boxTeam = t; redo(); };
-  const wait = !!net && !over && net.ready[me()], win = match.score[me()] > match.score[me() ? 0 : 1], next = match.q >= 4 ? '延長へ' : `第${match.q + 1}クォーターへ`; h.next = () => { if (over) { demo(); setup(); return; } if (net) { net.ls.command({ k: 'ready' }); return; } match.nextPeriod(); opened(); }; h.room = () => { demo(); online.back(); }; h.again = () => { start(); }; h.title = () => { demo(); title(); };
+  if (game && !over) stash(); const back = game?.c.kind;
+  const wait = !!net && !over && net.ready[me()], win = match.score[me()] > match.score[me() ? 0 : 1], next = match.q >= 4 ? '延長へ' : `第${match.q + 1}クォーターへ`; h.next = () => { if (over) { demo(); if (back) compMenu(back); else setup(); return; } if (net) { net.ls.command({ k: 'ready' }); return; } match.nextPeriod(); opened(); }; h.room = () => { demo(); online.back(); }; h.again = () => { start(); }; h.title = () => { demo(); title(); };
   h.clips = () => { ui.clear(); play([...rec.clips], () => interval()); };
   const pts = [0, 1].flatMap((t) => match.box[t].map((b, i) => ({ b, n: match.o.teams[t].players[i], t, v: b.pts + (b.or + b.dr) * 1.1 + b.ast * 1.4 + (b.stl + b.blk) * 2 - b.to * 1.2 - (b.fga - b.fgm) * 0.6 }))).sort((x, y) => y.v + (match.score[y.t] > match.score[y.t ? 0 : 1] ? 4 : 0) - x.v - (match.score[x.t] > match.score[x.t ? 0 : 1] ? 4 : 0))[0];
   ui.show(`<section class="screen over stats2"><h2>${over ? (win ? '勝利！' : '敗戦…') : match.q === 2 ? 'ハーフタイム' : `${match.q > 4 ? qName(match.q) : `第${match.q}クォーター`}終了`}</h2>${lineScore()}${over && pts ? `<p class="mvp">この試合のMVP　<b>${esc(pts.n.name)}</b>（${esc(match.o.teams[pts.t].short)}）　${pts.b.pts}得点・${pts.b.or + pts.b.dr}リバウンド・${pts.b.ast}アシスト</p>` : ''}
-    <div class="row">${[0, 1].map((t) => btn(`b${t}`, esc(match.o.teams[t].short), boxTeam === t ? 'on' : '')).join('')}</div>${boxHtml(boxTeam)}<div class="row">${over ? btn('title', 'タイトルへ') + (net ? '' : btn('again', 'もう一度')) : ''}${rec.clips.length && (over || !net) ? btn('clips', 'リプレイ') : ''}${net && over ? btn('room', '部屋にもどる', 'primary') : btn('next', over ? '試合の準備へ' : wait ? '相手を待っています…' : next, 'primary', wait ? 'disabled' : '')}</div></section>`, h, null, document.querySelector('.stats2') ? undefined : net && over ? 'room' : 'next');
+    <div class="row">${[0, 1].map((t) => btn(`b${t}`, esc(match.o.teams[t].short), boxTeam === t ? 'on' : '')).join('')}</div>${boxHtml(boxTeam)}<div class="row">${over ? btn('title', 'タイトルへ') + (net || back ? '' : btn('again', 'もう一度')) : ''}${rec.clips.length && (over || !net) ? btn('clips', 'リプレイ') : ''}${net && over ? btn('room', '部屋にもどる', 'primary') : btn('next', over ? (back ? '大会の画面へ' : '試合の準備へ') : wait ? '相手を待っています…' : next, 'primary', wait ? 'disabled' : '')}</div></section>`, h, null, document.querySelector('.stats2') ? undefined : net && over ? 'room' : 'next');
 }
 /** 次のクォーターの始まり */
 function opened() { ui.clear(); hud.wipe(); hud.say(qName(match.q), match.q === 3 ? '攻める向きが入れ替わります' : match.q > 4 ? '同点のため延長' : '', '', 1.4); }
 function pause() {
-  if (!live || view.show || match.phase === 'over' || match.phase === 'break') return; if (net) { if (!net.paused && !net.intro) net.ls.command({ k: 'busy', v: true }); return; } paused = true; touch.reset(); const back = () => { paused = false; ui.clear(); input.poll(0); };
-  ui.show(`<section class="screen over pausem"><h2>一時停止</h2><p style="margin:0">${qName(match.q)}　${clockText(match.clock)}　${esc(match.o.teams[0].short)} ${match.score[0]} - ${match.score[1]} ${esc(match.o.teams[1].short)}</p><div class="menu">${btn('back', '試合にもどる', 'primary')}${btn('box', 'スタッツ')}${btn('how', '遊び方')}${btn('config', '設定')}${btn('quit', '試合をやめる')}</div>${zoomRow()}</section>`,
-    { back, box: () => stats(pause), how: () => how(pause), config: () => config(pause), quit: () => ask('試合をやめますか？', '途中の結果は残りません。', 'やめる', () => { demo(); title(); }, pause), ...zoomH(pause) }, back);
+  if (!live || view.show || match.phase === 'over' || match.phase === 'break') return; if (net) { if (!net.paused && !net.intro) net.ls.command({ k: 'busy', v: true }); return; } if (drill) { drillPause(); return; } stash(); const kind = game?.c.kind; paused = true; touch.reset(); const back = () => { paused = false; ui.clear(); input.poll(0); };
+  ui.show(`<section class="screen over pausem"><h2>一時停止</h2><p style="margin:0">${qName(match.q)}　${clockText(match.clock)}　${esc(match.o.teams[0].short)} ${match.score[0]} - ${match.score[1]} ${esc(match.o.teams[1].short)}</p><div class="menu">${btn('back', '試合にもどる', 'primary')}${btn('box', 'スタッツ')}${btn('how', '遊び方')}${btn('config', '設定')}${btn('quit', kind ? '中断して大会の画面へ' : '試合をやめる')}</div>${zoomRow()}</section>`,
+    { back, box: () => stats(pause), how: () => how(pause), config: () => config(pause), quit: () => kind ? (demo(), compMenu(kind)) : ask('試合をやめますか？', '途中の結果は残りません。', 'やめる', () => { demo(); title(); }, pause), ...zoomH(pause) }, back);
 }
 function stats(back: () => void, t: TeamId = me()) { ui.show(`<section class="screen over"><h2>スタッツ</h2>${lineScore()}<div class="row">${[0, 1].map((i) => btn(`b${i}`, esc(match.o.teams[i].short), i === t ? 'on' : '')).join('')}</div>${boxHtml(t)}${btn('back', 'もどる', 'primary')}</section>`, { b0: () => stats(back, 0), b1: () => stats(back, 1), back }, back); }
 function ask(q: string, note: string, yes: string, ok: () => void, no: () => void) { ui.show(`<section class="screen over"><h2>${q}</h2><p>${note}</p><div class="menu">${btn('no', 'もどる')}${btn('yes', yes, 'primary')}</div></section>`, { no, yes: ok }, no, 'no'); }
@@ -181,6 +190,96 @@ function play(l: Clip[], then: () => void) { queue = l.slice(1); after = then; v
 function nextShow() { if (!view.show || cue) return; hud.wipe(); cue = { t: 0.24, f: () => { if (queue.length) play(queue, after); else { const f = after; stopShow(); f(); } } }; }
 function stopShow() { view.show = null; queue = []; cue = null; pend = null; hud.replay(''); }
 document.getElementById('app')!.addEventListener('pointerdown', (e) => { if (view.show && !ui.open) { e.preventDefault(); e.stopPropagation(); nextShow(); } }, true);
+
+// ───────── トーナメントとリーグ戦 ─────────
+const LOOK = { team, crest }, KIND: Record<CompKind, string> = { cup: 'トーナメント', league: 'リーグ戦' };
+/** 途中の試合を保存する。試合が終わっていれば何もしない */
+function stash() { if (game && !game.done && live && match.phase !== 'over') saveMid(game.c, match); }
+/** 終わった試合の結果を大会に入れて、保存する */
+function settle() {
+  const g = game!; g.done = true; const h = homeSide === 0, s = match.score, b = match.box; report(g.c, h ? [s[0], s[1]] : [s[1], s[0]], Math.max(0, match.q - 4), h ? b : [b[1], b[0]]); dropMid(g.c.kind);
+  if (!saveComp(g.c)) hud.say('保存できませんでした', '端末の空きを確かめてください', '', 3);
+}
+const tab: Record<CompKind, string> = { cup: 'ko', league: 'tbl' };
+function compMenu(kind: CompKind) { const c = loadComp(kind); if (c) compView(c); else compSetup(kind); }
+function compView(c: Comp) {
+  const n = nextGame(c), mid = n ? loadMid(c, roster) : null, k = c.kind, h: Record<string, () => void> = { back: title }, go = (f: () => void) => () => { f(); dropMid(k); const ok = saveComp(c); compView(c); if (!ok) ask('保存できませんでした', '端末の空きを確かめてください。このまま閉じると、進めた分が消えます。', 'わかりました', () => compView(c), () => compView(c)); };
+  h.go = () => { if (mid) begin(c, mid); else begin(c, null); }; h.auto = go(() => skip(c)); h.day = go(() => day(c)); h.end = () => ask('最後まで進めますか？', n ? '残りの自分の試合も、自動で決まります。' : '残りの試合が、自動で決まります。', '進める', go(() => finish(c)), () => compView(c));
+  h.skill = () => { settings.skill = SKILLS[(SKILLS.findIndex((s) => s[0] === settings.skill) + 1) % 3][0]; saveSettings(); compView(c); };
+  h.fresh = () => ask(`新しい${KIND[k]}を始めますか？`, '今の大会の記録は消えます。', '新しく始める', () => { dropComp(k); compSetup(k); }, () => compView(c));
+  const tabs: [string, string][] = [...(c.fix.length ? [['tbl', '順位表'] as [string, string]] : []), ...(c.kind === 'cup' || c.po ? [['ko', c.fix.length ? 'プレーオフ' : '組み合わせ'] as [string, string]] : []), ['day', '日程と結果'], ['lead', '選手の成績'], ['etc', 'その他']]; for (const [t] of tabs) h[`t-${t}`] = () => { tab[k] = t; compView(c); document.querySelector('.compv .body')?.scrollTo(0, 0); };
+  const sideOf = (id: string) => { const t = team(id); return `${crest(t)}<span>${esc(t.short)}</span>`; }, mv = c.mvp?.split('|'), mvT = mv && team(mv[0]);
+  const top = c.phase === 'done' ? `<div class="champ">${crest(team(c.champion!))}<div><b>優勝　${esc(team(c.champion!).name)}</b><p>${mv && mvT ? `最優秀選手　${esc(mvT.players.find((p) => (p.key ?? p.name) === mv[1])?.name ?? mv[1])}　　` : ''}あなたの成績　${result(c)}</p></div></div>`
+    : n ? `<div class="nextg"><div class="vsn">${sideOf(n.home)}<b>対</b>${sideOf(n.away)}</div><small>${n.name}　${n.note}　${n.home === c.me ? '自分のコート' : '相手のコート'}</small><div class="row">${btn('auto', '自動で決める')}${btn('go', mid ? `続きから（${qName(mid.q)}）` : '試合へ', 'primary')}</div></div>`
+      : `<div class="nextg"><small>${c.phase === 'league' ? `第${c.round + 1}節は、試合がありません` : alive(c) ? '勝ち抜けが決まりました' : `あなたの成績　${result(c)}`}</small><div class="row">${btn('day', c.phase === 'league' ? 'この節を進める' : '1日進める', 'primary')}</div></div>`;
+  const cur = tabs.some((t) => t[0] === tab[k]) ? tab[k] : tabs[0][0], body = cur === 'tbl' ? standings(c, LOOK) : cur === 'ko' ? bracketView(c, LOOK) : cur === 'day' ? schedule(c, LOOK) : cur === 'lead' ? leaderView(c, LOOK) : `<div class="menu etc">${btn('skill', `相手の強さ：${SKILLS.find((s) => s[0] === settings.skill)![1]}`, '', mid ? 'disabled' : '')}${c.phase === 'done' ? '' : btn('end', '最後まで自動で進める')}${btn('fresh', `新しい${KIND[k]}を始める`)}</div><p>${c.teams.length}チーム　1クォーター${c.min}分${c.kind === 'cup' || c.po ? `　勝ち抜けは${c.best > 1 ? `${c.best}戦${(c.best + 1) / 2}勝` : '1試合'}` : ''}${mid ? '<br>途中の試合があるので、強さは変えられません。' : ''}</p>`, sc = document.querySelector('.compv .body'), at = sc ? [sc.scrollLeft, sc.scrollTop] : [0, 0];
+  ui.show(`<section class="screen over compv"><div class="head"><h2>${KIND[k]}</h2><span class="row">${tabs.map(([t, l]) => btn(`t-${t}`, l, t === cur ? 'on' : '')).join('')}</span><span class="grow"></span>${btn('back', 'もどる')}</div>${top}<div class="body">${body}</div></section>`, h, title, document.querySelector('.compv') ? undefined : n ? 'go' : 'back');
+  document.querySelector('.compv .body')?.scrollTo(at[0], at[1]);
+}
+/** 大会の試合を始める。m があれば、その続き */
+function begin(c: Comp, m: Match | null) {
+  const n = nextGame(c)!, home = team(n.home), away = team(n.away), mine = n.home === c.me, kits = autoKits(home, away);
+  const o = { teams: (mine ? [home, away] : [away, home]) as [TeamData, TeamData], rules: home.league === 'NBA' && away.league === 'NBA' ? 'NBA' as const : home.league !== 'NBA' && away.league !== 'NBA' ? 'FIBA' as const : c.rule, minutes: c.min, humans: [true, false] as [boolean, boolean], skill: settings.skill, seed: (Math.random() * 1e9) | 0, kits: (mine ? kits : [kits[1], kits[0]]) as [0 | 1, 0 | 1] };
+  hud.wipe(); ui.clear(); stopShow(); rec.reset(); setTimeout(() => { game = { c, done: false }; drill = null; homeSide = mine ? 0 : 1; enter(m ?? new Match(o), !!m); }, 240);
+}
+const cs = { pool: 'NBA' as PoolId, n: { cup: 8, league: 8 }, best: 1 as Best, laps: 1 as 1 | 2, po: 4 as 0 | 2 | 4 | 8, min: 3, rule: 'NBA' as RuleId, seeded: false, own: null as string[] | null };
+const poolOf = (p: PoolId) => roster.filter((t) => inPool(t, p));
+function compSetup(kind: CompKind) {
+  const h: Record<string, () => void> = { back: title }, re = () => compSetup(kind), my = team(pick.me); if (!inPool(my, cs.pool)) cs.pool = my.league === 'NEXT' ? 'B' : my.league;
+  const all = poolOf(cs.pool), sizes = kind === 'cup' ? [4, 8, 16, 32].filter((n) => n <= all.length) : [...new Set([4, 6, 8, 10, 16, ...(all.length <= 30 ? [all.length] : [])])].filter((n) => n <= all.length); if (!sizes.includes(cs.n[kind])) cs.n[kind] = 8;
+  const n = cs.n[kind]; if (cs.po >= n) cs.po = n > 4 ? 4 : 2; if (cs.own && (cs.own.length !== n || !cs.own.includes(my.id) || !cs.own.every((id) => inPool(team(id), cs.pool)))) cs.own = null;
+  h.me = () => pickTeam('あなたのチーム', my, '', (t) => { pick.me = t.id; if (pick.you === t.id) pick.you = roster.find((q) => q.id !== t.id)!.id; keep(); re(); }, re); h.own = () => pickMany(kind, cs.own ?? [my.id]); h.rnd = () => { cs.own = null; re(); };
+  h.go = () => { let l = cs.own; if (!l) { const o = all.filter((t) => t.id !== my.id); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } l = [my.id, ...o.slice(0, n - 1).map((t) => t.id)]; } const c = newComp({ kind, me: my.id, teams: l, pool: cs.pool, best: cs.best, laps: cs.laps, po: cs.po, min: cs.min, rule: cs.rule, seed: (Math.random() * 1e9) | 0, seeded: cs.seeded }); dropComp(kind); tab[kind] = kind === 'cup' ? 'ko' : 'tbl'; saveComp(c); compView(c); };
+  const C = <X extends string | number>(id: string, l: string, now: X, o: [X, string][], set: (v: X) => void) => choice(h, id, l, String(now), o.map(([v, t]) => [String(v), t]), (v) => { set(o.find((q) => String(q[0]) === v)![0]); re(); });
+  const bests: [Best, string][] = [[1, '1試合'], [3, '3戦2勝'], [5, '5戦3勝'], [7, '7戦4勝']], games = kind === 'cup' ? `優勝まで${Math.log2(n) * (cs.best + 1) / 2}〜${Math.log2(n) * cs.best}試合`.replace(/(\d+)〜\1試合/, '$1試合') : `あなたの試合は${(n - 1) * cs.laps}試合${cs.po ? '＋プレーオフ' : ''}`;
+  ui.show(`<section class="screen over csetup"><div class="head"><h2>${KIND[kind]}</h2><span class="grow"></span><small>${games}</small></div><div class="panel conf"><div class="row"><span class="lab">あなた</span>${btn('me', `<span class="mine">${crest(my)}${esc(my.name)}</span>`)}</div>
+    ${C('pool', '参加するリーグ', cs.pool, POOLS, (v) => { cs.pool = v; cs.own = null; if (!inPool(my, v)) { pick.me = poolOf(v)[0].id; if (pick.you === pick.me) pick.you = roster.find((t) => t.id !== pick.me)!.id; keep(); } })}${C('n', 'チームの数', n, sizes.map((v) => [v, `${v}`]), (v) => { cs.n[kind] = v; cs.own = null; })}
+    <div class="row"><span class="lab">参加チーム</span>${btn('rnd', 'おまかせ', cs.own ? '' : 'on')}${btn('own', '自分で選ぶ', cs.own ? 'on' : '')}</div>
+    ${kind === 'league' ? C('laps', '対戦', cs.laps, [[1, '1回ずつ'], [2, '2回ずつ']], (v) => { cs.laps = v; }) + C('po', 'プレーオフ', cs.po, ([[0, 'なし'], [2, '上位2'], [4, '上位4'], [8, '上位8']] as [0 | 2 | 4 | 8, string][]).filter(([v]) => v < n), (v) => { cs.po = v; }) : C('seed', '組み合わせ', cs.seeded ? 'y' : 'n', [['n', '抽選'], ['y', '強さの順']], (v) => { cs.seeded = v === 'y'; })}
+    ${kind === 'cup' || cs.po ? C('best', kind === 'cup' ? '勝ち抜け' : 'プレーオフ形式', cs.best, bests, (v) => { cs.best = v; }) : ''}${C('min', '1クォーター', cs.min, [[1, '1分'], [3, '3分'], [5, '5分'], [10, '10分'], [12, '12分']], (v) => { cs.min = v; })}${cs.pool === 'ALL' ? C('rule', 'NBA対Bリーグ', cs.rule, [['NBA', 'NBAルール'], ['FIBA', '国際ルール']], (v) => { cs.rule = v; }) : ''}
+    ${C('skill', '強さ', settings.skill, SKILLS, (v) => { settings.skill = v; saveSettings(); })}</div><div class="row">${btn('back', 'もどる')}${btn('go', 'この内容で始める', 'primary')}</div></section>`, h, title, document.querySelector('.csetup') ? undefined : 'go');
+}
+/** 参加するチームを自分で選ぶ */
+function pickMany(kind: CompKind, sel: string[]) {
+  const n = cs.n[kind], h: Record<string, () => void> = { back: () => compSetup(kind), ok: () => { cs.own = sel; compSetup(kind); }, fill: () => { const o = poolOf(cs.pool).filter((t) => !sel.includes(t.id)); while (sel.length < n && o.length) sel.push(o.splice(Math.floor(Math.random() * o.length), 1)[0].id); pickMany(kind, sel); } }, l = poolOf(cs.pool);
+  for (const t of l) h[`t-${t.id}`] = () => { if (t.id === pick.me) return; const i = sel.indexOf(t.id); if (i >= 0) sel.splice(i, 1); else if (sel.length < n) sel.push(t.id); pickMany(kind, sel); };
+  ui.show(`<section class="screen over many"><div class="head"><h2>参加チーム　${sel.length}／${n}</h2><span class="grow"></span>${btn('fill', '残りはおまかせ', '', sel.length < n ? '' : 'disabled')}${btn('ok', '決定', 'primary', sel.length === n ? '' : 'disabled')}${btn('back', 'もどる')}</div><div class="list teams">${LEAGUES.map(([lg, nm]) => { const q = l.filter((t) => t.league === lg); return q.length ? `<h3>${nm}</h3>${q.map((t) => `<button class="btn tm2 ${sel.includes(t.id) ? 'sel' : ''}" data-nav="t-${t.id}">${crest(t)}<span>${esc(t.name)}${t.id === pick.me ? '（あなた）' : ''}</span><em>${teamPower(t.players)}</em></button>`).join('')}` : ''; }).join('')}</div></section>`, h, () => compSetup(kind), document.querySelector('.many') ? undefined : `t-${l[0].id}`);
+}
+
+// ───────── 練習 ─────────
+const DK = 'five-odyssey:practice', prac: { who: number; done: Record<string, number> } = { who: 0, done: {} };
+try { const p = JSON.parse(localStorage.getItem(DK) ?? '{}'); if (Number.isInteger(p.who) && p.who >= 0) prac.who = p.who; if (p.done && typeof p.done === 'object') prac.done = p.done; } catch { /* 初期値で続行 */ }
+const keepPrac = () => { try { localStorage.setItem(DK, JSON.stringify(prac)); } catch { /* 保存なしで続行 */ } };
+function drillMenu() {
+  const my = team(pick.me), h: Record<string, () => void> = { back: title, team: () => pickTeam('練習するチーム', my, '', (t) => { pick.me = t.id; if (pick.you === t.id) pick.you = roster.find((q) => q.id !== t.id)!.id; prac.who = 0; keep(); keepPrac(); drillMenu(); }, drillMenu), who: drillWho }; if (!my.players[prac.who]) prac.who = 0; for (const d of DRILLS) h[d.id] = () => drillStart(d);
+  const p = my.players[prac.who]; ui.show(`<section class="screen over dmenu"><div class="head"><h2>練習</h2>${btn('team', `<span class="mine">${crest(my)}${esc(my.short)}</span>`)}${btn('who', `${p.no}　${esc(p.name)}`)}<span class="grow"></span>${btn('back', 'もどる')}</div><div class="list drills">${[...new Set(DRILLS.map((d) => d.group))].map((g) => `<h3>${g}</h3>${DRILLS.filter((d) => d.group === g).map((d) => `<button class="btn" data-nav="${d.id}"><span>${d.name}</span><em>${prac.done[d.id] !== undefined ? `クリア${prac.done[d.id] ? `　最速${prac.done[d.id].toFixed(1)}秒` : ''}` : d.goal ? `目標${d.goal}回` : ''}</em></button>`).join('')}`).join('')}</div></section>`, h, title, document.querySelector('.dmenu') ? undefined : 'dribble');
+}
+function drillWho() {
+  const my = team(pick.me), h: Record<string, () => void> = { back: drillMenu }; my.players.forEach((_, i) => { h[`p${i}`] = () => { prac.who = i; keepPrac(); drillMenu(); }; });
+  ui.show(`<section class="screen over"><div class="head"><h2>練習する選手</h2><span class="grow"></span>${btn('back', 'もどる')}</div><div class="list teams">${my.players.map((p, i) => `<button class="btn tm2 ${i === prac.who ? 'sel' : ''}" data-nav="p${i}"><span>${esc(p.no)}　${esc(p.name)}　<small>${p.pos}・${p.cm}cm</small></span><em>${overall(p)}</em></button>`).join('')}</div></section>`, h, drillMenu, `p${prac.who}`);
+}
+function drillStart(def: DrillDef) {
+  const a = team(pick.me), y = team(pick.you), b = y !== a ? y : roster.find((t) => t !== a)!; hud.wipe(); ui.clear(); stopShow(); rec.reset(); setTimeout(() => { game = null; homeSide = 0; drill = new Drill(def, [a, b], prac.who, settings.skill, (Math.random() * 1e9) | 0, autoKits(a, b)); enter(drill.m); view.marks = drill.marks; }, 240);
+}
+/** 使っている機器での、操作の呼び方 */
+function act(a: Act): string {
+  const t = input.device === 'touch', puni = settings.touch === 'puni';
+  if (a === 'stick') return t ? (puni ? '左側のなぞり' : 'スティック') : input.device === 'pad' ? '左スティック' : '矢印キー';
+  if (t && puni) return { shoot: '右側の長押し', pass: '右側のタップ', move: '右側の横はじき', dash: settings.dash === 'flick' ? '左側のはじき' : '左側の大きななぞり', guard: '右側の長押し', steal: '右側の横はじき', jump: '右側の上はじき' }[a];
+  if (t) return `［${{ shoot: 'シュート', pass: 'パス', move: 'ドリブル', dash: 'ダッシュ', guard: '寄せる', steal: '奪う', jump: 'ブロック' }[a]}］`;
+  const id = ({ shoot: 'shoot', pass: 'pass', move: 'move', dash: 'dash', guard: 'lob', steal: 'move', jump: 'shoot' } as const)[a]; return input.device === 'pad' ? `${padName(input.bind.pad[id])}ボタン` : `${keyName(input.bind.key[id])}キー`;
+}
+function drillStep() {
+  const d = drill!; d.step(match.ev); view.marks = d.marks; if (d.tick) sound.play('tick', 0.8);
+  if (d.now) { const s = d.now === 'ok'; if (s || d.def.id !== 'pass') hud.say(s ? '成功！' : d.def.sec && d.left <= 0 ? '時間切れ' : '失敗', '', s ? 'big' : '', 0.8); sound.play(s ? 'ok' : 'tick', 0.8); }
+  hud.drill(`<b>${d.def.name}</b>${esc(d.def.tip(act))}${d.def.goal ? `<span class="cnt">${d.count} / ${d.def.goal}<small>${d.def.sec ? `残り ${Math.ceil(d.left)}秒　` : ''}${d.tries ? `${d.tries}回中${d.count}回成功` : ''}${d.best ? `　最速 ${d.best.toFixed(1)}秒` : ''}</small></span>` : ''}`);
+  if (!d.clear || ui.open) return; const old = prac.done[d.def.id]; prac.done[d.def.id] = d.best && old ? Math.min(old, d.best) : d.best || old || 0; keepPrac(); const i = DRILLS.indexOf(d.def), nx = DRILLS[i + 1]; touch.reset();
+  ui.show(`<section class="screen over"><h2>クリア！</h2><p>${d.def.name}　${d.tries}回中${d.count}回成功${d.best ? `　最速 ${d.best.toFixed(1)}秒` : ''}</p><div class="menu">${btn('next', `次の練習：${nx.name}`, 'primary')}${btn('again', 'もう一度')}${btn('list', '練習の一覧へ')}</div></section>`, { next: () => drillStart(nx), again: () => drillStart(d.def), list: () => { demo(); drillMenu(); } }, null, 'next');
+}
+function drillPause() {
+  paused = true; touch.reset(); const back = () => { paused = false; ui.clear(); input.poll(0); }, d = drill!;
+  ui.show(`<section class="screen over pausem"><h2>${d.def.name}</h2><div class="menu">${btn('back', '練習にもどる', 'primary')}${btn('again', '最初から')}${btn('how', '遊び方')}${btn('config', '設定')}${btn('list', '練習の一覧へ')}</div>${zoomRow()}</section>`, { back, again: () => { paused = false; drillStart(d.def); }, how: () => how(drillPause), config: () => config(drillPause), list: () => { demo(); drillMenu(); }, ...zoomH(drillPause) }, back);
+}
 
 // ───────── オンライン対戦 ─────────
 const netEl = document.getElementById('net')!;
@@ -245,8 +344,8 @@ input.onUi = (a) => {
   if (!ui.open) { if (a === 'pause') pause(); return; }
   if (a === 'ok') ui.ok(); else if (a === 'back' || a === 'pause') ui.onBack?.(); else ui.move(a === 'left' ? -1 : a === 'right' ? 1 : 0, a === 'up' ? -1 : a === 'down' ? 1 : 0);
 };
-input.onLost = () => { if (live && !paused && !ui.open) pause(); }; document.addEventListener('visibilitychange', () => { if (!document.hidden) return; input.onLost(); if (net) { net.ls.sample(emptyPad); netSend(); } });
-touch.onPause = pause; touch.onEdit = () => {}; touch.onZoom = zoomBy;
+input.onLost = () => { if (live && !paused && !ui.open) pause(); }; document.addEventListener('visibilitychange', () => { if (!document.hidden) return; stash(); input.onLost(); if (net) { net.ls.sample(emptyPad); netSend(); } });
+addEventListener('pagehide', stash); touch.onPause = pause; touch.onEdit = () => {}; touch.onZoom = zoomBy;
 addEventListener('keydown', (e) => { if (live && !ui.open && (e.key === '+' || e.key === '=' || e.key === ';')) zoomBy(0.1); else if (live && !ui.open && (e.key === '-' || e.key === '_')) zoomBy(-0.1); });
 const resize = () => { layoutStage(); view.resize(stage.w, stage.h); }; addEventListener('resize', resize);
 /** 画面の上・右を基準にした入力を、カメラの向きに合わせてコートの向きへ直す */
@@ -259,12 +358,12 @@ function readPad(): Pad {
 function tick() { const pad = live ? readPad() : emptyPad(); match.step([live ? pad : null, null]); stepped(pad); }
 /** 1コマ進んだ後の、音、表示、録画 */
 function stepped(pad: Pad) {
-  rec.push(match);
+  if (!drill) rec.push(match); // 録画は10人の試合だけ
   for (const e of match.ev) {
     if (e.type === 'swish' || e.type === 'dunk') view.hit(match.ball.x > 0, e.type === 'dunk'); if (!live) continue;
-    sound.event(e, homeSide); hud.event(e, match); if (e.type === 'score' && !e.ft && settings.replay && (e.buzzer || e.kind === 'dunk')) pend = { t: 0, kind: e.buzzer ? 'buzzer' : 'dunk', title: e.buzzer ? 'ブザービーター' : 'ダンク', note: `${match.p[e.id].info.name}　${match.o.teams[e.team].short}` };
+    sound.event(e, homeSide); if (!drill || e.type === 'call') hud.event(e, match); if (!drill && e.type === 'score' && !e.ft && settings.replay && (e.buzzer || e.kind === 'dunk')) pend = { t: 0, kind: e.buzzer ? 'buzzer' : 'dunk', title: e.buzzer ? 'ブザービーター' : 'ダンク', note: `${match.p[e.id].info.name}　${match.o.teams[e.team].short}` };
   }
-  match.ev = [];
+  if (drill && live) drillStep(); match.ev = []; if (game && !game.done && match.phase === 'over') settle();
   if (pend && (pend.t += DT) >= 1.05) { const p = pend, c = rec.cut(match, p.t, p.kind, p.title, p.note); pend = null; if (!net) { hud.wipe(); cue = { t: 0.24, f: () => play([c], () => {}) }; } }
   if (live) { const c = match.ctrl[me()]; view.target = match.ball.owner === c && match.phase !== 'ft' ? (match.target(match.p[c], pad)?.id ?? -1) : -1; }
   if (!net && (match.phase === 'break' || match.phase === 'over')) { if (live) { if (match.pt > 1.8 && !pend && !cue && !view.show && !ui.open) { if (match.phase === 'over' || match.q === 2) boxTeam = 0; interval(); } } else if (match.phase === 'over') demo(); else match.nextPeriod(); }

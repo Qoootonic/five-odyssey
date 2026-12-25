@@ -20,12 +20,13 @@ export class Hud {
     this.root.innerHTML = `<div class="bug">${tm(0)}<div class="time"><span data-e="q"></span><b data-e="clock"></b></div>${tm(1)}<div class="sclock" data-e="shot"></div></div><div class="banner" data-e="banner"></div>
       ${[0, 1].map((t) => `<div class="tag" data-e="tag${t}" style="--k:${CURSOR[t]}" hidden><span data-e="nm${t}"></span><span class="arrow"></span></div>`).join('')}
       <div class="meter" data-e="meter" hidden><i class="ok"></i><i class="best"></i><i class="pin" data-e="pin"></i></div><div class="timing" data-e="timing" hidden></div>
-      <div class="me" data-e="me"><span data-e="mename"></span><span class="st"><i data-e="mest"></i></span></div><div class="help keys" data-e="help"></div><div class="replay" data-e="replay"></div>`;
+      <div class="me" data-e="me"><span data-e="mename"></span><span class="st"><i data-e="mest"></i></span></div><div class="help keys" data-e="help"></div><div class="drill" data-e="drill"></div><div class="replay" data-e="replay"></div>`; this.root.classList.toggle('prac', !!m.o.practice);
     this.el = {}; this.cache = {}; this.queue = []; this.timer = 0; this.root.querySelectorAll<HTMLElement>('[data-e]').forEach((e) => { this.el[e.dataset.e!] = e; });
   }
-  clear() { this.root.innerHTML = ''; this.el = {}; }
+  clear() { this.root.classList.remove('prac'); this.root.innerHTML = ''; this.el = {}; }
   private set(k: string, v: string, html = false) { if (this.cache[k] !== v && this.el[k]) { this.cache[k] = v; if (html) this.el[k].innerHTML = v; else this.el[k].textContent = v; } }
   say(big: string, small = '', cls = '', t = 1.5, c = '') { this.queue.push({ big, small, cls, t, c }); if (this.queue.length > 2) this.queue.shift(); }
+  drill(html: string) { this.set('drill', html, true); }
   wipe() { this.wipeEl.classList.remove('go'); void this.wipeEl.offsetWidth; this.wipeEl.classList.add('go'); }
   replay(html: string) { this.set('replay', html, true); this.root.classList.toggle('rep', !!html); }
   event(e: Ev, m: Match) {
@@ -43,7 +44,7 @@ export class Hud {
     // シュートの目盛り。黄色の所で離すとよい
     const sh = show && c && ball === c && (c.st === 'jumper' || c.st === 'ftshot') && !c.aim ? c : null; this.el.meter.hidden = !sh; if (sh) { const at = view.screenOf(sh.id, 1.5), W = T_LAND; this.el.meter.style.transform = `translate(${at.x * stage.w + 44}px,${at.y * stage.h - 45}px)`; this.el.meter.style.setProperty('--b', `${(T_IDEAL / W) * 100}%`); this.el.pin.style.bottom = `${Math.min(1, (sh.t + this.lead) / W) * 100}%`; }
     const tm = this.el.timing; tm.hidden = !(show && m.timingT < 0.9 && m.timingBy === me); if (!tm.hidden && c) { const d = m.lastTiming, a = Math.abs(d); this.set('timing', a < 0.035 ? 'ピッタリ！' : d < 0 ? (a > 0.13 ? '早すぎ' : '少し早い') : a > 0.13 ? '遅すぎ' : '少し遅い'); tm.className = `timing ${a < 0.035 ? 'good' : a < 0.085 ? 'fair' : ''}`; }
-    if (c) { this.set('mename', `${c.info.no}　${c.info.name}　反則${m.box[c.team][c.who].pf}`); this.el.mest.style.width = `${c.stamina * 100}%`; this.el.mest.className = c.stamina < 0.35 ? 'low' : ''; } this.el.me.hidden = !show;
+    if (c) { this.set('mename', `${c.info.no}　${c.info.name}　${m.o.practice ? '' : `反則${m.box[c.team][c.who].pf}`}`); this.el.mest.style.width = `${c.stamina * 100}%`; this.el.mest.className = c.stamina < 0.35 ? 'low' : ''; } this.el.me.hidden = !show;
     const attack = m.ctl ? m.poss === me : false, dev = input.device; this.root.classList.toggle('touch', dev === 'touch');
     if (dev !== 'touch') { const key = (a: 'pass' | 'shoot' | 'move' | 'lob' | 'dash' | 'call') => `<kbd>${esc(dev === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a]))}</kbd>`; this.set('help', `${key('pass')}${attack ? 'パス' : '選手切替'}　${key('shoot')}${attack ? 'シュート（押して、黄色で離す）' : 'ブロック・リバウンド'}　${key('move')}${attack ? 'ドリブル技' : 'スティール'}<br>${key('lob')}${attack ? '浮き球のパス' : '体を寄せる'}　${key('dash')}ダッシュ　${key('call')}${attack ? 'スクリーンを呼ぶ' : '味方に寄らせる'}`, true); }
   }

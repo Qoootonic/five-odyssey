@@ -19,7 +19,7 @@ export class View {
   private players!: PlayersView; private ball: THREE.Mesh; private blob: THREE.Mesh; private land: THREE.Mesh; private rings: THREE.Mesh[] = []; private aim: THREE.Mesh;
   private arena: Arena | null = null; private match: Match | null = null; private look = new THREE.Vector3(); private near = 0.5; private time = 0; private level: Level = 'high'; private crowd = 0.1; private shake = 0; private netT = [9, 9]; private clockKey = '';
   /** カメラの向き。操作の向きも、これに合わせて回す */ yaw = 0;
-  attract = false; show: ReplayPlayer | null = null; private shown: ReplayPlayer | null = null; private rl = new THREE.Vector3(); private rp = new THREE.Vector3(); /** 歓声の盛り上がり */ cheer = 0; /** パスの相手 */ target = -1;
+  attract = false; show: ReplayPlayer | null = null; private shown: ReplayPlayer | null = null; private rl = new THREE.Vector3(); private rp = new THREE.Vector3(); /** 歓声の盛り上がり */ cheer = 0; /** パスの相手 */ target = -1; /** 練習の輪 */ marks: { x: number; z: number; r: number; on: boolean }[] = []; private spots: THREE.Mesh[] = [];
   constructor(canvas: HTMLCanvasElement) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.PCFShadowMap; this.gl.toneMapping = THREE.NoToneMapping;
     const c = this.sun.shadow.camera; c.left = -19; c.right = 19; c.top = 13; c.bottom = -13; c.near = 5; c.far = 60; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.02; this.sun.shadow.intensity = 0.55; this.sun.position.set(3, 26, 5);
@@ -33,7 +33,7 @@ export class View {
       const s = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = (i * Math.PI) / 5, r = i % 2 ? 0.27 : 0.56; if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r); else s.moveTo(r === 0.56 ? 0.56 : 0, 0); }
       const r = flat(new THREE.RingGeometry(0.52, 0.63, 34), col, 0.95, 0.024), st = new THREE.Mesh(new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); r.add(st); this.rings.push(r);
     }
-    this.scene.add(this.ball);
+    this.scene.add(this.ball); for (let i = 0; i < 8; i++) { const s = flat(new THREE.RingGeometry(0.84, 1, 40), '#ffd23a', 1, 0.022); s.visible = false; this.spots.push(s); }
   }
   setMatch(m: Match, host: TeamData) {
     this.match = m; this.show = this.shown = null; this.crowd = 0.1;
@@ -68,6 +68,7 @@ export class View {
     const drop = !show && b.st === 'loose' && b.y > 1.6 && m.phase === 'live'; this.land.visible = drop; if (drop) { const T = (b.vy + Math.sqrt(b.vy * b.vy + 19.6 * Math.max(0, b.y - 1.9))) / 9.8; this.land.position.x = b.x + b.vx * T; this.land.position.z = b.z + b.vz * T; }
     for (const t of [0, 1]) { const r = this.rings[t], c = m.p[m.ctrl[t]]; r.visible = !show && !this.attract && m.o.humans[t] && !!c && m.phase !== 'break' && m.phase !== 'over'; if (r.visible) { const q = this.players.pos[c.id]; r.position.x = q.x; r.position.z = q.z; r.rotation.y = this.time * 1.2; r.scale.setScalar(c.run ? 1.18 : 1); } }
     this.aim.visible = !show && !this.attract && this.target >= 0 && !!m.p[this.target]; if (this.aim.visible) { const q = this.players.pos[this.target]; this.aim.position.x = q.x; this.aim.position.z = q.z; }
+    this.spots.forEach((s, i) => { const k = this.marks[i]; s.visible = !!k && !show; if (k) { s.position.x = k.x; s.position.z = k.z; s.scale.setScalar(k.r * (k.on ? 1 + Math.sin(this.time * 5) * 0.06 : 0.8)); (s.material as THREE.MeshBasicMaterial).opacity = k.on ? 0.95 : 0.35; } });
     this.arena.nets.forEach((n, i) => { const t = (this.netT[i] += dt), k = t < 1.1 ? Math.exp(-t * 3.6) : 0; n.scale.set(1 + k * 0.32 * Math.sin(t * 24), 1 - k * 0.42 * Math.cos(t * 17), 1 + k * 0.32 * Math.sin(t * 24)); });
     const hang = m.p.find((p) => p.st === 'hang'); this.arena.rims.forEach((r, i) => { const h = hang && hang.x > 0 === !!i, a = (i ? 1 : -1) * ((h ? -0.12 : 0) + (this.netT[i] < 0.7 && this.shake > 0 ? Math.sin(this.netT[i] * 40) * 0.05 * (0.7 - this.netT[i]) : 0)); r.rotation.z += (a - r.rotation.z) * Math.min(1, dt * 20); r.position.y = RIM_Y; });
     if (!show) this.clocks(m); this.arena.group.traverse((o) => { if (o.name === 'led') { const t = ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).map!; t.offset.x = Math.floor(this.time / 7) / 6 + clamp((this.time % 7) * 2 - 1, 0, 1) / 6; } });
