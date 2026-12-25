@@ -1,4 +1,6 @@
 import './ui/style.css';
+import { storeOwn, loadOwn } from './audio/bank.ts';
+import { applyOwn, countOwn, parseOwn, type OwnData } from './data/own.ts';
 import { LEAGUES, TEAMS } from './data/teams.ts';
 import licenses from './licenses.txt?raw';
 import { sound } from './audio/audio.ts';
@@ -6,7 +8,7 @@ import { ACTIONS, Input, keyName, padName, type Action } from './input/input.ts'
 import { Touch } from './input/touch.ts';
 import { NetGame } from './net/game.ts';
 import { DIRECT_GAP, RELAY_GAP } from './net/link.ts';
-import { courtOf, HALL_NAME, WOOD_NAME } from './render/arena.ts';
+import { courtOf, loadLogos, HALL_NAME, WOOD_NAME } from './render/arena.ts';
 import { loadBody } from './render/body.ts';
 import { QualityCtl } from './render/quality.ts';
 import { Recorder, ReplayPlayer, type Clip } from './render/replay.ts';
@@ -35,7 +37,10 @@ const quality = new QualityCtl(view), rec = new Recorder(); let match: Match, li
 let net: NetGame | null = null, homeSide: TeamId = 0; // オンライン対戦の試合、ホームの側
 /** 自分が操作する側。オンライン対戦で部屋に入った側だけ 1 になる */
 const me = (): TeamId => net?.ls.me ?? 0;
-const team = (id: string) => TEAMS.find((t) => t.id === id) ?? TEAMS[0], any = () => TEAMS[Math.floor(Math.random() * TEAMS.length)];
+/** 1人用の画面に出す名簿。自分用データがあれば本物の名前になる。オンライン対戦は、いつも TEAMS（似た名前）を使う */
+let own: OwnData | null = null, roster = TEAMS;
+async function useOwn(d: OwnData | null) { own = d; const l = d && settings.real ? applyOwn(TEAMS, d) : TEAMS; await loadLogos(l); roster = l; }
+const team = (id: string) => roster.find((t) => t.id === id) ?? roster[0], any = () => roster[Math.floor(Math.random() * roster.length)];
 interface Pick { me: string; you: string; min: number; rule: RuleId; host: 'me' | 'you'; kits: [0 | 1, 0 | 1] }
 const PK = 'five-odyssey:pick', pick: Pick = { me: 'lal', you: 'bos', min: 3, rule: 'NBA', host: 'you', kits: [0, 0] };
 try { Object.assign(pick, JSON.parse(localStorage.getItem(PK) ?? '{}')); } catch { /* 初期値で続行 */ }
@@ -57,7 +62,7 @@ function title() {
 }
 const BARS: [string, (t: TeamData) => number][] = [['攻撃', (t) => mean(t, (p) => (stat(p, 'ins') + stat(p, 'mid') + stat(p, 'pas')) / 3)], ['3点', (t) => mean(t, (p) => stat(p, 'tri'))], ['守備', (t) => mean(t, (p) => (stat(p, 'def') + stat(p, 'stl') + stat(p, 'blk')) / 3)], ['リバウンド', (t) => mean(t, (p) => stat(p, 'reb'))], ['速さ', (t) => mean(t, (p) => stat(p, 'spd'))]];
 const mean = (t: TeamData, f: (p: TeamData['players'][0]) => number) => t.players.slice(0, 8).reduce((s, p) => s + f(p), 0) / 8;
-const crest = (t: TeamData) => { const d = lum(t.c1) > 0.6 ? '#141a2c' : '#fff'; return `<svg class="crest" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="${t.c1}" stroke="${t.c2}" stroke-width="7"/><path d="M50 4v92M4 50h92M18 16q24 34 0 68M82 16q-24 34 0 68" fill="none" stroke="${d}" stroke-width="2.500" opacity=".22"/><text x="50" y="61" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-style="italic" font-weight="900" font-size="31" fill="${d}" stroke="${t.c1}" stroke-width="5" paint-order="stroke">${t.code}</text></svg>`; };
+const crest = (t: TeamData) => { if (t.logo) return `<img class="crest" src="${esc(t.logo)}" alt="">`; const d = lum(t.c1) > 0.6 ? '#141a2c' : '#fff'; return `<svg class="crest" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="${t.c1}" stroke="${t.c2}" stroke-width="7"/><path d="M50 4v92M4 50h92M18 16q24 34 0 68M82 16q-24 34 0 68" fill="none" stroke="${d}" stroke-width="2.500" opacity=".22"/><text x="50" y="61" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-style="italic" font-weight="900" font-size="31" fill="${d}" stroke="${t.c1}" stroke-width="5" paint-order="stroke">${t.code}</text></svg>`; };
 const leagueName = (t: TeamData) => (t.league === 'NBA' ? `NBA ${t.conf}` : `${LEAGUES.find((l) => l[0] === t.league)![1]}${t.conf ? ` ${t.conf}` : ''}`);
 /** 準備画面のチームの札とユニフォーム。押せないときは change・kitId を空にする */
 const card = (side: 'me' | 'you', who: string, t: TeamData, kit: 0 | 1, change: string, kitId: string) => { const at = (id: string) => (id ? `data-nav="${id}"` : 'disabled'); return `<div class="tside s-${side}" style="--c:${t.c1}"><button class="tcard" ${at(change)}><small>${who}　${esc(leagueName(t))}</small><span class="in">${crest(t)}<span class="bars">${BARS.map(([n, f]) => `<span>${n}<i style="--v:${Math.max(6, (f(t) - 35) * 1.75)}%"></i></span>`).join('')}</span></span><strong>${esc(t.name)}</strong><em>総合 ${teamPower(t.players)}</em></button><button class="kitb" ${at(kitId)}>${kitSvg(kitsFor(t)[kit], t.players[0].no)}<span>${kit ? '2nd' : '1st'}</span></button></div>`; };
@@ -77,9 +82,9 @@ function setup() {
     <div class="row">${btn('back', 'もどる')}<span class="grow"></span>${btn('go', '試合開始', 'primary')}</div></section>`, h, title, document.querySelector('.bsetup') ? undefined : 'go');
 }
 const SKILLS: [SkillId, string][] = [['easy', '弱い'], ['normal', '普通'], ['hard', '強い']];
-function pickTeam(head: string, now: TeamData, not: string, ok: (t: TeamData) => void, back: () => void, lg: League = now.league) {
-  const h: Record<string, () => void> = { back, rnd: () => { let t = any(); while (t.id === not) t = any(); ok(t); } };
-  for (const [l] of LEAGUES) h[`l-${l}`] = () => pickTeam(head, now, not, ok, back, l); const list = TEAMS.filter((t) => t.league === lg), confs = [...new Set(list.map((t) => t.conf))]; for (const t of list) h[`t-${t.id}`] = () => ok(t);
+function pickTeam(head: string, now: TeamData, not: string, ok: (t: TeamData) => void, back: () => void, lg: League = now.league, pool = roster) {
+  const h: Record<string, () => void> = { back, rnd: () => { const l = pool.filter((t) => t.id !== not); ok(l[Math.floor(Math.random() * l.length)]); } };
+  for (const [l] of LEAGUES) h[`l-${l}`] = () => pickTeam(head, now, not, ok, back, l, pool); const list = pool.filter((t) => t.league === lg), confs = [...new Set(list.map((t) => t.conf))]; for (const t of list) h[`t-${t.id}`] = () => ok(t);
   ui.show(`<section class="screen over"><div class="head"><h2>${head}</h2><span class="row">${LEAGUES.map(([l, n]) => btn(`l-${l}`, n, l === lg ? 'on' : '')).join('')}</span><span class="grow"></span>${btn('rnd', 'おまかせ')}${btn('back', 'もどる')}</div>
     <div class="list teams">${confs.map((c) => `${confs.length > 1 ? `<h3>${esc(c)}</h3>` : ''}${list.filter((t) => t.conf === c).map((t) => `<button class="btn tm2 ${t === now ? 'sel' : ''}" data-nav="t-${t.id}">${crest(t)}<span>${esc(t.name)}</span><em>${teamPower(t.players)}</em></button>`).join('')}`).join('')}</div></section>`, h, back, list.includes(now) ? `t-${now.id}` : `l-${lg}`);
 }
@@ -132,10 +137,23 @@ function how(back: () => void) {
     <h3>そのほか</h3><p>選手の大きさは、試合中でも${t ? '右上の ＋ と －' : '<kbd>＋</kbd><kbd>－</kbd>キー'}か一時停止の画面で変えられます。疲れた選手は、ボールが止まったときに自動で交代します。</p></div>${btn('back', 'もどる', 'primary')}</section>`, { back }, back);
 }
 function config(back: () => void) {
-  const h: Record<string, () => void> = { back, keys: () => keys(() => config(back)), edit: () => editPad(() => config(back)), sound: () => sounds(() => config(back)) }, redo = () => { saveSettings(); config(back); }; Object.assign(h, zoomH(() => config(back)));
+  const h: Record<string, () => void> = { back, keys: () => keys(() => config(back)), edit: () => editPad(() => config(back)), sound: () => sounds(() => config(back)), own: () => ownData(() => config(back)) }, redo = () => { saveSettings(); config(back); }; Object.assign(h, zoomH(() => config(back)));
   ui.show(`<section class="screen over"><h2>設定</h2><div class="panel conf">${choice(h, 'q', '画質', settings.quality, [['auto', '自動'], ['low', '軽い'], ['mid', '標準'], ['high', 'きれい']], (v) => { settings.quality = v; quality.apply(); redo(); })}${zoomRow()}
     ${choice(h, 'rep', 'リプレイ', settings.replay ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.replay = v === 'y'; redo(); })}${choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); })}${choice(h, 'dash', 'スマホのダッシュ', settings.dash, [['flick', 'はじく'], ['always', 'いつも'], ['far', '大きく倒す']], (v) => { settings.dash = v; redo(); })}
-    <div class="row">${btn('sound', '音の設定')}${btn('edit', 'ボタンの大きさ・位置・濃さ', '', settings.touch === 'pad' ? '' : 'disabled')}${btn('keys', 'キーとパッドの割り当て')}</div></div>${btn('back', 'もどる', 'primary')}</section>`, h, back, document.querySelector('.conf') ? undefined : 'back');
+    <div class="row">${btn('sound', '音の設定')}${btn('edit', 'ボタンの大きさ・位置・濃さ', '', settings.touch === 'pad' ? '' : 'disabled')}${btn('keys', 'キーとパッドの割り当て')}${btn('own', '名前とエンブレム')}</div></div>${btn('back', 'もどる', 'primary')}</section>`, h, back, document.querySelector('.conf') ? undefined : 'back');
+}
+/** 本物の名前とNBAのエンブレムの切り替え。もとのデータは、持ち主が自分で読み込む */
+function ownData(back: () => void, note = '') {
+  const busy = live, redo = (s = '') => { if (!live) demo(); ownData(back, s); }, h: Record<string, () => void> = { back };
+  h.load = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => {
+    const f = i.files?.[0]; if (!f) return; const s = f.size < 20e6 ? await f.text() : '', d = parseOwn(s, TEAMS); if (!d) { ownData(back, 'このファイルは自分用データではないようです。'); return; }
+    let kept = true; try { await storeOwn(s); } catch { kept = false; } settings.real = true; saveSettings(); await useOwn(d); redo(kept ? '読み込みました。' : '読み込みましたが、この端末に保存できませんでした。ページを閉じると消えます。');
+  }; i.click(); };
+  h.del = () => ask('自分用データを消しますか？', 'この端末から消します。元のファイルを読み込めば、また使えます。', '消す', async () => { try { await storeOwn(null); } catch { ownData(back, '消せませんでした。'); return; } await useOwn(null); redo('消しました。'); }, () => ownData(back));
+  const c = own && countOwn(own), off = busy ? 'disabled' : '';
+  ui.show(`<section class="screen over"><h2>名前とエンブレム</h2><div class="panel conf ownp">${c ? choice(h, 'real', '表示', settings.real ? 'y' : 'n', [['n', '似た名前'], ['y', '本物の名前']], (v) => { if (busy) return; settings.real = v === 'y'; saveSettings(); void useOwn(own).then(() => redo()); }) : ''}
+    <p>${c ? `自分用データ：${c.teams}チーム、選手${c.players}人、NBAのエンブレム${c.logos}個` : '自分用データを読み込むと、本物の名前とNBAのエンブレムに切り替えられます。'}</p><p>データはこの端末の中だけに保存し、どこにも送りません。オンライン対戦では、いつも似た名前だけを使います。</p>${busy ? '<p>試合中は変えられません。</p>' : ''}<p data-own>${esc(note)}</p>
+    <div class="row">${btn('load', c ? '新しいデータを読み込む' : '自分用データを読み込む', '', off)}${c ? btn('del', 'データを消す', '', off) : ''}</div></div>${btn('back', 'もどる', 'primary')}</section>`, h, back, document.querySelector('.ownp') ? undefined : 'back');
 }
 function sounds(back: () => void) {
   const h: Record<string, () => void> = { back: () => { sound.onStatus = () => {}; back(); } }, redo = () => sounds(back);
@@ -168,7 +186,7 @@ document.getElementById('app')!.addEventListener('pointerdown', (e) => { if (vie
 const netEl = document.getElementById('net')!;
 let shown = false, waitWas = false, stall = 0, pace = 1 / 60;
 const online = new Online({
-  ui, title, ask, choice, start: startNet, lost: netLost, pickTeam: (now, ok, back) => pickTeam('あなたのチーム', now, '', ok, back),
+  ui, title, ask, choice, start: startNet, lost: netLost, pickTeam: (now, ok, back) => pickTeam('あなたのチーム', now, '', ok, back, now.league, TEAMS),
   card: (side, who, t, kit) => card(side, who, t, kit, side === 'me' ? 'me' : '', ''), court: (t) => { const c = courtOf(t); return `${HALL_NAME[c.hall]}・${WOOD_NAME[c.wood]}`; },
 });
 online.mine = pick.me;
@@ -269,6 +287,7 @@ function frame(now: number) {
 async function boot() {
   ui.show('<section class="screen over"><p>準備しています…</p></section>', {});
   try { await loadBody(); } catch (e) { console.warn(e); fail('選手の体を読み込めませんでした', '通信を確かめてから、開き直してください。iPhoneはiOS 16.4以降が必要です。'); return; }
+  const saved = await loadOwn(); if (saved) await useOwn(parseOwn(saved, TEAMS));
   view.dressed(); resize(); quality.apply(); demo(); title(); requestAnimationFrame(frame);
   // 招待のリンクから開いたとき
   const invite = new URLSearchParams(location.search).get('room'); if (invite) { history.replaceState(null, '', location.pathname); if (/^\d{6}$/.test(invite)) online.join(invite); }

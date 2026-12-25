@@ -10,15 +10,18 @@ import { lum } from '../ui/color.ts';
 export type Wood = 'maple' | 'oak' | 'parquet' | 'walnut' | 'two' | 'ash';
 export type Art = 'ring' | 'rays' | 'wave' | 'stripe' | 'peaks' | 'star';
 export type Hall = 'theater' | 'bowl' | 'arena' | 'hall' | 'gym';
-export interface Court { wood: Wood; art: Art; hall: Hall; key: 'fill' | 'edge' | 'dark'; c1: string; c2: string; code: string; name: string }
+export interface Court { wood: Wood; art: Art; hall: Hall; key: 'fill' | 'edge' | 'dark'; c1: string; c2: string; code: string; name: string; /** 柄の乱数のもと */ seed: string; logo?: HTMLImageElement }
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0; return (h ^ (h >>> 13)) >>> 0; };
 const WOODS: Wood[] = ['maple', 'oak', 'parquet', 'walnut', 'two', 'ash'], ARTS: Art[] = ['ring', 'rays', 'wave', 'stripe', 'peaks', 'star'];
 export const WOOD_NAME: Record<Wood, string> = { maple: '明るいメープル', oak: 'あめ色のオーク', parquet: '寄木', walnut: '濃いウォルナット', two: '2色張り', ash: '灰色がかったアッシュ' };
 export const HALL_NAME: Record<Hall, string> = { theater: '客席の暗い大アリーナ', bowl: '大アリーナ', arena: 'アリーナ', hall: '市民アリーナ', gym: '体育館' };
+const logos = new Map<string, HTMLImageElement>();
+/** 自分用のエンブレムを、床に描けるように先に開いておく */
+export const loadLogos = (l: TeamData[]) => Promise.all(l.map((t) => t.logo && !logos.has(t.logo) ? new Promise<void>((ok) => { const i = new Image(512, 512); i.onload = () => { logos.set(t.logo!, i); ok(); }; i.onerror = () => ok(); i.src = t.logo!; }) : null));
 export function courtOf(t: TeamData): Court {
   const h = Math.abs(hash(t.id)), n = Math.abs(hash(`${t.id}:x`));
   const hall: Hall = t.league === 'NBA' ? (n % 2 ? 'theater' : 'bowl') : t.league === 'PREMIER' ? (n % 3 ? 'arena' : 'theater') : t.league === 'ONE' ? (n % 3 ? 'hall' : 'arena') : n % 4 ? 'gym' : 'hall';
-  return { wood: WOODS[h % WOODS.length], art: ARTS[(h >>> 4) % ARTS.length], key: (['fill', 'fill', 'edge', 'dark'] as const)[n % 4], hall, c1: t.c1, c2: t.c2, code: t.code, name: t.short };
+  return { wood: WOODS[h % WOODS.length], art: ARTS[(h >>> 4) % ARTS.length], key: (['fill', 'fill', 'edge', 'dark'] as const)[n % 4], hall, c1: t.c1, c2: t.c2, code: t.code, name: t.short, seed: t.key ?? t.code, logo: t.logo ? logos.get(t.logo) : undefined };
 }
 const PX = 72; // 1mあたりの画素
 const TONE: Record<Wood, [string, string, string]> = { // 基本の色、木目の濃淡
@@ -26,7 +29,7 @@ const TONE: Record<Wood, [string, string, string]> = { // 基本の色、木目�
 };
 function floorTex(c: Court, rules: RuleId, W: number, H: number, aniso: number) {
   const R = RULES[rules], cv = document.createElement('canvas'); cv.width = Math.round(W * PX); cv.height = Math.round(H * PX);
-  const g = cv.getContext('2d')!; let s = hash(c.code) >>> 0; const rnd = () => ((s = Math.imul(s, 1664525) + 1013904223 >>> 0) / 4294967296);
+  const g = cv.getContext('2d')!; let s = hash(c.seed) >>> 0; const rnd = () => ((s = Math.imul(s, 1664525) + 1013904223 >>> 0) / 4294967296);
   g.scale(PX, PX); g.translate(W / 2, H / 2);
   const dark = lum(c.c1) > 0.55 ? c.c2 : c.c1, line = '#ffffff';
   const planks = (t: [string, string, string]) => {
@@ -61,7 +64,10 @@ function floorTex(c: Court, rules: RuleId, W: number, H: number, aniso: number) 
   // 中央の絵柄
   const cr = R.circle; g.fillStyle = dark; g.beginPath(); g.arc(0, 0, cr, 0, 7); g.fill();
   g.strokeStyle = c.c2 === dark ? c.c1 : c.c2; g.lineWidth = 0.14; g.beginPath(); g.arc(0, 0, cr * 0.84, 0, 7); g.stroke();
-  g.fillStyle = lum(dark) > 0.55 ? '#1b2030' : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.save(); g.scale(0.02, 0.02); g.font = 'italic 900 66px "Arial Black",Impact,sans-serif'; g.fillText(c.code, 0, 4, cr * 2 * 50 * 0.72); g.restore();
+  if (c.logo) { // エンブレムは、どんな色でも見えるように白い丸の上に置く
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, cr * 0.84, 0, 7); g.fill(); g.stroke(); const w = c.logo.naturalWidth || 1, h = c.logo.naturalHeight || 1, k = (cr * 1.36) / Math.max(w, h); g.drawImage(c.logo, (-w * k) / 2, (-h * k) / 2, w * k, h * k);
+  }
+  g.fillStyle = lum(dark) > 0.55 ? '#1b2030' : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.save(); g.scale(0.02, 0.02); g.font = 'italic 900 66px "Arial Black",Impact,sans-serif'; if (!c.logo) g.fillText(c.code, 0, 4, cr * 2 * 50 * 0.72); g.restore();
   // 線
   g.strokeStyle = c.wood === 'ash' && c.key === 'edge' ? '#1c2233' : line; g.lineWidth = 0.055; g.beginPath(); g.moveTo(0, -R.hw); g.lineTo(0, R.hw); g.stroke(); g.beginPath(); g.arc(0, 0, cr, 0, 7); g.stroke();
   for (const sx of [-1, 1]) {
@@ -84,7 +90,7 @@ function floorTex(c: Court, rules: RuleId, W: number, H: number, aniso: number) 
 // 看板の文字はすべて架空
 const ADS = ['ODYSSEY', 'ナナホシ食堂', 'そらいろ銀行', 'HOSHI SHOES', 'カモメ交通', 'みずたま電機', 'YAMABIKO', 'ひなた不動産', 'TOBIRA CAMERA', 'こだまソーダ'];
 function boardTex(c: Court) {
-  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 64; const g = cv.getContext('2d')!, dark = lum(c.c1) > 0.55 ? c.c2 : c.c1, o = hash(c.code) % ADS.length;
+  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 64; const g = cv.getContext('2d')!, dark = lum(c.c1) > 0.55 ? c.c2 : c.c1, o = hash(c.seed) % ADS.length;
   for (let i = 0; i < 6; i++) { const a = i % 3 === 0; g.fillStyle = a ? dark : i % 3 === 1 ? '#f4f6fb' : '#141a2c'; g.fillRect((i * 2048) / 6, 0, 2048 / 6 + 1, 64); g.fillStyle = a ? (lum(dark) > 0.55 ? '#111' : '#fff') : i % 3 === 1 ? '#18213a' : '#ffd23a'; g.font = '900 38px "Hiragino Sans","Noto Sans JP",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(a ? c.name : ADS[(o + i) % ADS.length], ((i + 0.5) * 2048) / 6, 34, 310); }
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; return t;
 }

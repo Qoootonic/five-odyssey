@@ -1,7 +1,7 @@
 # 公式サイトなどで調べた名簿（private/、Gitには入れない）から、本物に似た名前のチームデータを作る
 #   python3 scripts/teams.py            src/data/teams.json（似た名前。公開してよい版）
 # 能力値：Bリーグは今季の成績から計算。NBAは身長・ポジションと、主力選手につけた段階から作る（公式の数値ではない）
-import json, re, zlib, unicodedata, os
+import base64, json, re, zlib, unicodedata, os
 R = os.path.join(os.path.dirname(__file__), '..'); P = lambda f: json.load(open(f'{R}/private/{f}', encoding='utf8'))
 src, mp, tiers = P('source.json'), P('map.json'), P('tiers.json')
 h = lambda s, k='': zlib.crc32((s + k).encode())
@@ -86,7 +86,7 @@ def pack(no, name, pos, cm, r, key, jp):
     return d
 def label(p): return ['PG', 'SG', 'SF', 'PF', 'C'][p - 1]
 
-teams = []; bad = []
+teams = []; bad = []; own = {}  # own＝自分用データ（本物の名前）。private/ の中だけに書き出す
 real = {re.sub(r'\s*\(.*', '', p['name']) for t in src['nba'] for p in t['players']} | {r[1] for c in src['bl'] for r in c['rows']}
 def uniq(n, seen):
     a = alias(n)
@@ -96,7 +96,7 @@ clean = lambda e: re.sub(r'\s*\(.*', '', e)
 norm = lambda e: unicodedata.normalize('NFKD', clean(e)).encode('ascii', 'ignore').decode().lower()
 T = {k: {norm(x) for x in v} for k, v in tiers.items()}
 for name, id, fake, short, code, conf, c1, c2 in mp['nba']:
-    t = next(x for x in src['nba'] if x['name'] == name); ps = []; seen = set()
+    t = next(x for x in src['nba'] if x['name'] == name); ps = []; seen = set(); rn = {}; own[id] = dict(name=name, short=name.split('・')[-1], code=id.upper(), players=rn)
     for p in t['players']:
         e, cm = norm(p['en'] or p['name']), p['h'] or 200
         big = 'C' in p['pos']; g = p['pos'].startswith('G')
@@ -107,12 +107,12 @@ for name, id, fake, short, code, conf, c1, c2 in mp['nba']:
         if e in T['P']: r['pas'] = max(r['pas'], 92)
         if e in T['D']: r['def'] = max(r['def'], 91); r['stl'] += 6
         r['reb'] += (cm - 200) / 2; r['blk'] += (cm - 200) / 2
-        ps.append(pack(p['no'], uniq(p['name'], seen), label(pos), cm, r, e, False) | {'_o': o})
+        fk = uniq(p['name'], seen); rn[fk] = clean(p['name']); ps.append(pack(p['no'], fk, label(pos), cm, r, e, False) | {'_o': o})
     teams.append(dict(id=id, league='NBA', conf={'E': '東', 'W': '西'}[conf], name=fake, short=short, code=code, c1=c1, c2=c2, players=ps))
 f = lambda s: float(s.replace('%', '') or 0) if re.match(r'-?[\d.]+%?$', s) else 0.0
 BASE = {'PREMIER': 57, 'ONE': 51, 'NEXT': 45}
 for c in src['bl']:
-    id, fake, short, code, c2 = mp['bl'][c['name']]; ps = []; seen = set()
+    id, fake, short, code, c2 = mp['bl'][c['name']]; ps = []; seen = set(); rn = {}; own[id] = dict(name=c['name'], short=mp['bl_short'].get(c['name'], c['name']), code=code, players=rn)
     for r0 in c['rows']:
         if len(r0) < 33: bad.append((c['name'], r0[:3])); continue
         no, nm, pos = r0[0], r0[1], r0[4]
@@ -128,7 +128,7 @@ for c in src['bl']:
         if fta > .5: mix('ft', ft)
         mix('ins', b - 2 + (p2 - 45) * .8 + ppg * k36 * .5); mix('pas', min(top, b - 6 + ast * k36 * 4)); mix('reb', min(top + 6, b - 14 + reb * k36 * 3.4)); mix('stl', min(top, b - 6 + st * k36 * 12)); mix('blk', min(top + 4, b - 20 + bl * k36 * 22))
         jp = bool(re.search('[一-龥]', nm)); cm = [181, 188, 194, 199, 205][ps_ - 1] + (0 if jp else 5) + h(nm, 'cm') % 7 - 3
-        ps.append(pack(no, uniq(nm, seen), label(ps_), cm, r, nm, jp) | {'_o': o})
+        fk = uniq(nm, seen); rn[fk] = nm; ps.append(pack(no, fk, label(ps_), cm, r, nm, jp) | {'_o': o})
     teams.append(dict(id=id, league=c['lg'], conf=c['sec'].replace('地区', ''), name=fake, short=short, code=code, c1=c['color'].lower(), c2=c2, players=ps))
 def lineup(t):
     """総合力の高い順に、5つのポジションへ割り振る"""
@@ -153,3 +153,11 @@ for t in teams:
 with open(f'{R}/src/data/teams.json', 'w', encoding='utf8') as o: o.write('[\n' + ',\n'.join(json.dumps(t, ensure_ascii=False, separators=(',', ':')) for t in teams) + '\n]\n')
 print('特徴を付けた選手', len(used), '名簿にいない', sorted(set(LOOKS) - used), '上書きの名前ちがい', sorted(k for o in OVER for k in o if k not in KNOWN))
 print(len(teams), sum(len(t['players']) for t in teams), '読めなかった行', bad[:5])
+# 自分用データ。private/emblems/<NBAチームのid>.svg か .png があれば、エンブレムも入れる
+n = 0
+for t in teams:
+    for ext, mime in (('svg', 'svg+xml'), ('png', 'png')):
+        f = f"{R}/private/emblems/{t['id']}.{ext}"
+        if t['league'] == 'NBA' and 'logo' not in own[t['id']] and os.path.exists(f): own[t['id']]['logo'] = f'data:image/{mime};base64,' + base64.b64encode(open(f, 'rb').read()).decode(); n += 1
+with open(f'{R}/private/five-odyssey-own.json', 'w', encoding='utf8') as o: json.dump({'format': 'five-odyssey-own-1', 'teams': own}, o, ensure_ascii=False, separators=(',', ':'))
+print('自分用データ', len(own), 'チーム', sum(len(t['players']) for t in own.values()), '人 エンブレム', n)

@@ -30,7 +30,7 @@ export interface Face { nw: number; np: number; jaw: number; fw: number; chin: n
 const TONES = [['#eec3a2', '#e6b591'], ['#dfa981', '#d39b72'], ['#ad7650', '#9c6843'], ['#7d5238', '#6e4730'], ['#563725', '#4a2f20']];
 /** 見た目。髪型・ひげ・輪郭・体つきはチームデータの look、顔の細かい作りは名前から決める。同じ名前ならいつも同じ顔になる */
 export function lookOf(p: PlayerData): Look {
-  const h = hash(p.name), r = (k: number) => ((hash(`${p.name}${k}`) % 1000) / 1000), sg = (k: number) => (r(k) + r(k + 40)) - 1, s = p.skin, w = [0, 0, 0, 0, 0, 0, 0, 0, 0], jp = s <= 1 && /[一-龥]/.test(p.name);
+  const nm = p.key ?? p.name, h = hash(nm), r = (k: number) => ((hash(`${nm}${k}`) % 1000) / 1000), sg = (k: number) => (r(k) + r(k + 40)) - 1, s = p.skin, w = [0, 0, 0, 0, 0, 0, 0, 0, 0], jp = s <= 1 && /[一-龥]/.test(nm);
   const [style, beard, band, face, build, bt] = p.look ?? [1, 0, 0, 0, 0, 0];
   if (jp) w[1] = 0.8 + r(1) * 0.3; else if (s >= 3) w[0] = 0.8 + r(1) * 0.35; else if (s === 2) { w[0] = 0.35 + r(1) * 0.4; w[1] = r(20) * 0.25; }
   [w[2], w[3], w[4]] = ({ '-2': [0, 1.15, 0], '-1': [0.25, 0.75, 0], 0: [0.6, 0.35, 0.05], 1: [1.05, 0.25, 0.1], 2: [1.45, 0, 0.3], 3: [0.75, 0, 0.95] } as Record<string, number[]>)[build] ?? [0.6, 0.35, 0.05];

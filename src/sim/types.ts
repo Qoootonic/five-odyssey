@@ -6,8 +6,8 @@ export type Pos = 'PG' | 'SG' | 'SF' | 'PF' | 'C';
 /** 能力値の並び */
 export const STATS = ['ins', 'mid', 'tri', 'ft', 'pas', 'hnd', 'def', 'stl', 'blk', 'reb', 'spd', 'jmp', 'sta'] as const;
 export type Stat = (typeof STATS)[number];
-export interface PlayerData { no: string; name: string; pos: Pos; cm: number; r: number[]; skin: number; hair: number; /** 髪型、ひげの濃さ、ヘアバンド、輪郭（1角ばる 2細長い 3丸い）、体つき（-2〜3）、ひげの形 */ look?: [number, number, number, number, number, number] }
-export interface TeamData { id: string; league: League; conf: string; name: string; short: string; code: string; c1: string; c2: string; players: PlayerData[] }
+export interface PlayerData { no: string; name: string; pos: Pos; cm: number; r: number[]; skin: number; hair: number; /** 髪型、ひげの濃さ、ヘアバンド、輪郭（1角ばる 2細長い 3丸い）、体つき（-2〜3）、ひげの形 */ look?: [number, number, number, number, number, number]; /** 表示を本物の名前にしているときの、元の名前。顔つきはこちらから決める */ key?: string }
+export interface TeamData { id: string; league: League; conf: string; name: string; short: string; code: string; c1: string; c2: string; players: PlayerData[]; /** 表示を本物にしているときの、元の略字 */ key?: string; /** 自分用のエンブレム */ logo?: string }
 
 export type St = 'run' | 'jumper' | 'layup' | 'dunk' | 'block' | 'pass' | 'steal' | 'move' | 'fake' | 'stagger' | 'fall' | 'ftshot' | 'hang' | 'cheer';
 export interface Player {

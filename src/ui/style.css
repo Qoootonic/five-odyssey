@@ -334,7 +334,7 @@ body:has(#ui:not(:empty)) #hud { visibility: hidden; }
 
 /* ───── バスケットボール用 ───── */
 :root { --navy: #14203f; --deep: #0b1226; --hot: #e8521f; }
-.crest { width: 40px; height: 40px; flex: none; }
+.crest { width: 40px; height: 40px; flex: none; } img.crest { object-fit: contain; background: #fff; border-radius: 50%; aspect-ratio: 1; }
 .head { display: flex; align-items: center; gap: 10px 14px; width: 100%; flex-wrap: wrap; } .head h2 { margin: 0 8px 0 0; } .head .btn { min-width: 0; min-height: 42px; }
 .teams { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 8px 14px; width: 100%; max-height: none; flex: 1; min-height: 0; align-content: start; padding: 6px 14px; }
 .teams h3 { grid-column: 1 / -1; margin: 6px 0 0; } .tm2 { justify-content: flex-start; min-height: 50px !important; } .tm2 span { flex: 1; line-height: 1.2; font-size: 15px; white-space: normal; } .tm2 em { font-style: normal; font: 900 18px/1 Arial, sans-serif; } .tm2 .crest { width: 38px; height: 38px; }
