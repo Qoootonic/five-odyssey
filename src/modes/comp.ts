@@ -1,7 +1,7 @@
 import { TEAMS } from '../data/teams.ts';
 import type { RuleId } from '../sim/rules.ts';
 import { stat, teamPower } from '../sim/match.ts';
-import type { Box, TeamData } from '../sim/types.ts';
+import type { Box, PlayerData, TeamData } from '../sim/types.ts';
 import { clamp, Rng } from '../sim/util.ts';
 
 /** トーナメントとリーグ戦。チームは id だけで持ち、画面から切り離してある */
@@ -23,8 +23,11 @@ export interface Comp {
   champion: string | null; mvp: string | null;
 }
 export interface CompOpts { kind: CompKind; me: string; teams: string[]; pool: PoolId; best: Best; laps: 1 | 2; po: 0 | 2 | 4 | 8; min: number; rule: RuleId; seed: number; /** 組み合わせを強さの順で決める */ seeded: boolean }
-const T = (id: string) => TEAMS.find((t) => t.id === id)!;
-const power = new Map<string, number>(); const pow = (id: string) => { let p = power.get(id); if (p === undefined) power.set(id, p = teamPower(T(id).players)); return p; };
+/** 経営モードの間だけ使う名簿。ふだんは元のチームの名簿 */
+let squads: ((id: string) => PlayerData[]) | null = null;
+export function withSquads<X>(get: (id: string) => PlayerData[], f: () => X): X { const old = squads; squads = get; try { return f(); } finally { squads = old; } }
+const T = (id: string): { players: PlayerData[] } => (squads ? { players: squads(id) } : TEAMS.find((t) => t.id === id)!);
+const power = new Map<string, number>(); const pow = (id: string) => { if (squads) return teamPower(squads(id)); let p = power.get(id); if (p === undefined) power.set(id, p = teamPower(T(id).players)); return p; };
 export const wins = (t: Tie): [number, number] => t.g.reduce((w, g) => { w[g.s[0] > g.s[1] ? 0 : 1]++; return w; }, [0, 0] as [number, number]);
 export const winner = (t: Tie, best: Best) => { const w = wins(t), n = (best + 1) / 2; return w[0] >= n ? t.a : w[1] >= n ? t.b : null; };
 /** シリーズの何試合目を、上側のチームのコートで行うか */
@@ -129,7 +132,7 @@ function tally(c: Comp, id: string, pts: number, rng: Rng) {
 }
 const eff = (b: number[]) => b[1] + b[2] * 1.1 + b[3] * 1.4 + (b[4] + b[5]) * 2;
 function plus(c: Comp, id: string, name: string, b: number[]) { b[7] = eff(b); const k = `${id}|${name}`, o = c.stats[k]; c.stats[k] = o ? o.map((v, i) => Math.round((v + b[i]) * 10) / 10) : b.map((v) => Math.round(v * 10) / 10); }
-function addBox(c: Comp, id: string, l: Box[]) { l.forEach((b, i) => { const p = T(id).players[i]; if (p && b.min > 0) plus(c, id, p.name, [1, b.pts, b.or + b.dr, b.ast, b.stl, b.blk, b.tpm, 0]); }); }
+function addBox(c: Comp, id: string, l: Box[]) { l.forEach((b, i) => { const p = T(id).players[i]; if (p && b.min > 0) plus(c, id, p.key ?? p.name, [1, b.pts, b.or + b.dr, b.ast, b.stl, b.blk, b.tpm, 0]); }); }
 /** 1試合の平均の上位。出場がチームの試合の半分に届かない選手は入れない */
 export function leaders(c: Comp, at: number, n = 8): { team: string; name: string; v: number; gp: number }[] {
   const played = new Map<string, number>(), add = (id: string, k = 1) => played.set(id, (played.get(id) ?? 0) + k); for (const f of c.fix) if (f.g) { add(f.h); add(f.a); } for (const r of c.ko) for (const t of r) { add(t.a, t.g.length); add(t.b, t.g.length); }
