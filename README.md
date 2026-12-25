@@ -7,7 +7,7 @@
 npm install
 npm run dev               # 表示されたURLをブラウザで開く
 npm run build             # dist/ に公開用のファイルを作る
-SINGLE=1 npx vite build   # dist-single/index.html の1ファイルにまとめる（開くだけで遊べる）
+SINGLE=1 npx vite build   # dist-single/index.html の1ファイルにまとめる（開くだけで遊べる。ただしオンライン対戦は使えず、保存したものが読めないことがある）
 npm test                  # ルール、データ、大会、練習、通信のテスト
 ```
 
