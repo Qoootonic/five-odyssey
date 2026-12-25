@@ -17,7 +17,7 @@ export const WOOD_NAME: Record<Wood, string> = { maple: '明るいメープル',
 export const HALL_NAME: Record<Hall, string> = { theater: '客席の暗い大アリーナ', bowl: '大アリーナ', arena: 'アリーナ', hall: '市民アリーナ', gym: '体育館' };
 const logos = new Map<string, HTMLImageElement>();
 /** 自分用のエンブレムを、床に描けるように先に開いておく */
-export const loadLogos = (l: TeamData[]) => Promise.all(l.map((t) => t.logo && !logos.has(t.logo) ? new Promise<void>((ok) => { const i = new Image(512, 512); i.onload = () => { logos.set(t.logo!, i); ok(); }; i.onerror = () => ok(); i.src = t.logo!; }) : null));
+export const loadLogos = (l: TeamData[]) => Promise.all(l.map((t) => t.logo && !logos.has(t.logo) ? new Promise<void>((ok) => { const i = new Image(512, 512); i.onload = () => { logos.set(t.logo!, i); ok(); }; i.onerror = () => ok(); setTimeout(ok, 4000); i.src = t.logo!; }) : null));
 export function courtOf(t: TeamData): Court {
   const h = Math.abs(hash(t.id)), n = Math.abs(hash(`${t.id}:x`));
   const hall: Hall = t.league === 'NBA' ? (n % 2 ? 'theater' : 'bowl') : t.league === 'PREMIER' ? (n % 3 ? 'arena' : 'theater') : t.league === 'ONE' ? (n % 3 ? 'hall' : 'arena') : n % 4 ? 'gym' : 'hall';

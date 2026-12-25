@@ -1,5 +1,5 @@
 import './ui/style.css';
-import { storeOwn, loadOwn } from './audio/bank.ts';
+import { storeOwn, loadOwn, within } from './audio/bank.ts';
 import { applyOwn, countOwn, parseOwn, type OwnData } from './data/own.ts';
 import { LEAGUES, TEAMS } from './data/teams.ts';
 import licenses from './licenses.txt?raw';
@@ -23,7 +23,7 @@ import type { RuleId } from './sim/rules.ts';
 import type { Box, League, TeamData, TeamId } from './sim/types.ts';
 import { lum } from './ui/color.ts';
 import { bracketView, leaderView, schedule, standings } from './ui/comp.ts';
-import { esc, Nav } from './ui/dom.ts';
+import { esc, Nav, pickFile, readText } from './ui/dom.ts';
 import { clockText, Hud, qName } from './ui/hud.ts';
 import { autoKits, clash, kitsFor, kitSvg } from './ui/kit.ts';
 import { Online, type NetStart } from './ui/online.ts';
@@ -154,11 +154,15 @@ function config(back: () => void) {
 /** 本物の名前とNBAのエンブレムの切り替え。もとのデータは、持ち主が自分で読み込む */
 function ownData(back: () => void, note = '') {
   const busy = live, redo = (s = '') => { if (!live) demo(); ownData(back, s); }, h: Record<string, () => void> = { back };
-  h.load = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => {
-    const f = i.files?.[0]; if (!f) return; const s = f.size < 20e6 ? await f.text() : '', d = parseOwn(s, TEAMS); if (!d) { ownData(back, 'このファイルは自分用データではないようです。'); return; }
-    let kept = true; try { await storeOwn(s); } catch { kept = false; } settings.real = true; saveSettings(); await useOwn(d); redo(kept ? '読み込みました。' : '読み込みましたが、この端末に保存できませんでした。ページを閉じると消えます。');
-  }; i.click(); };
-  h.del = () => ask('自分用データを消しますか？', 'この端末から消します。元のファイルを読み込めば、また使えます。', '消す', async () => { try { await storeOwn(null); } catch { ownData(back, '消せませんでした。'); return; } await useOwn(null); redo('消しました。'); }, () => ownData(back));
+  h.load = () => pickFile(async (f) => {
+    const say = (t: string) => { const e = document.querySelector('[data-own]'); if (e) e.textContent = t; }, kb = `${f.name}、${Math.ceil(f.size / 1024)}KB`; let step = 'ファイルを開く';
+    try {
+      say('読み込んでいます…'); if (f.size > 20e6) { say(`このファイルは大きすぎます（${kb}）。`); return; }
+      const s = (await within(readText(f), 20000)).replace(/^\uFEFF/, ''), d = parseOwn(s, TEAMS); if (!d) { say(`自分用データではないか、途中で切れています（${kb}）。five-odyssey-own.json を選んでください。`); return; }
+      step = '名前の切り替え'; const kept = await storeOwn(s); settings.real = true; saveSettings(); await useOwn(d); redo(kept ? '読み込みました。' : '読み込みましたが、この端末に保存できませんでした。ページを閉じると消えます。');
+    } catch (e) { say(`読み込めませんでした（${step}、${kb}、${e instanceof Error ? e.message || e.name : e}）。`); }
+  }, () => { const e = document.querySelector('[data-own]'); if (e) e.textContent = 'ファイルが選ばれませんでした。'; });
+  h.del = () => ask('自分用データを消しますか？', 'この端末から消します。元のファイルを読み込めば、また使えます。', '消す', async () => { if (!(await storeOwn(null))) { ownData(back, '消せませんでした。'); return; } await useOwn(null); redo('消しました。'); }, () => ownData(back));
   const c = own && countOwn(own), off = busy ? 'disabled' : '';
   ui.show(`<section class="screen over"><h2>名前とエンブレム</h2><div class="panel conf ownp">${c ? choice(h, 'real', '表示', settings.real ? 'y' : 'n', [['n', '似た名前'], ['y', '本物の名前']], (v) => { if (busy) return; settings.real = v === 'y'; saveSettings(); void useOwn(own).then(() => redo()); }) : ''}
     <p>${c ? `自分用データ：${c.teams}チーム、選手${c.players}人、NBAのエンブレム${c.logos}個` : '自分用データを読み込むと、本物の名前とNBAのエンブレムに切り替えられます。'}</p><p>データはこの端末の中だけに保存し、どこにも送りません。オンライン対戦では、いつも似た名前だけを使います。</p>${busy ? '<p>試合中は変えられません。</p>' : ''}<p data-own>${esc(note)}</p>
@@ -168,7 +172,7 @@ function sounds(back: () => void) {
   const h: Record<string, () => void> = { back: () => { sound.onStatus = () => {}; back(); } }, redo = () => sounds(back);
   const vol = (k: 'vBgm' | 'vFx', n: string, test?: () => void) => { const set = (d: number) => () => { settings[k] = Math.round(Math.min(1, Math.max(0, settings[k] + d)) * 10) / 10; saveSettings(); sound.volumes(); test?.(); redo(); }; h[`${k}-`] = set(-0.1); h[`${k}+`] = set(0.1); h[`${k}0`] = set(settings[k] ? -1 : 0.6); return `<div class="row vol"><span class="lab">${n}</span>${btn(`${k}-`, '－')}<i style="--v:${settings[k] * 100}%"></i><b>${Math.round(settings[k] * 10)}</b>${btn(`${k}+`, '＋')}${btn(`${k}0`, settings[k] ? '消す' : '鳴らす')}</div>`; };
   const rows = vol('vBgm', '音楽') + vol('vFx', '効果音と歓声', () => sound.play('swish', 0.9)), info = () => [sound.notice, sound.status].filter(Boolean).join('　');
-  h.file = () => { const i = document.createElement('input'); i.type = 'file'; i.onchange = () => { if (i.files?.[0]) void sound.useBank(i.files[0]).then(redo); }; i.click(); }; h.inner = () => { sound.notice = ''; void sound.useBank(null).then(redo); };
+  h.file = () => pickFile((f) => void sound.useBank(f).then(redo)); h.inner = () => { sound.notice = ''; void sound.useBank(null).then(redo); };
   h.lic = () => { sound.onStatus = () => {}; ui.show(`<section class="screen over"><h2>ライセンス</h2><div class="list lic">${esc(licenses)}</div>${btn('b', 'もどる', 'primary')}</section>`, { b: redo }, redo); };
   ui.show(`<section class="screen over"><h2>音の設定</h2><div class="panel conf snd">${rows}<div class="row"><span class="lab">音楽の音色</span><span class="bank">${settings.bankName ? esc(settings.bankName) : '内蔵の音'}</span>${btn('file', 'SF2・SF3を読み込む')}${btn('inner', '内蔵に戻す', '', settings.bankName ? '' : 'disabled')}</div><p>読み込んだファイルは、この端末の中だけに保存します。</p><p data-status>${esc(info())}</p></div><div class="row">${btn('lic', 'ライセンス')}${btn('back', 'もどる', 'primary')}</div></section>`, h, h.back, document.querySelector('.snd') ? undefined : 'back');
   sound.onStatus = () => { const e = document.querySelector('[data-status]'); if (e) e.textContent = info(); };

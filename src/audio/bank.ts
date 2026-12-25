@@ -10,5 +10,16 @@ const run = async <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBReq
 };
 export const storeBank = (b: ArrayBuffer | null) => run<unknown>('readwrite', (s) => (b ? s.put(b, 'bank') : s.delete('bank')) as IDBRequest<unknown>);
 export const loadBank = async () => { try { return ((await run('readonly', (s) => s.get('bank'))) as ArrayBuffer | undefined) ?? null; } catch { return null; } };
-export const storeOwn = (s: string | null) => run<unknown>('readwrite', (f) => (s ? f.put(s, 'own') : f.delete('own')) as IDBRequest<unknown>);
-export const loadOwn = async () => { try { return ((await run('readonly', (s) => s.get('own'))) as string | undefined) ?? null; } catch { return null; } };
+/** 返事が来ないまま止まるのを防ぐ */
+export const within = <T>(p: Promise<T>, ms: number) => new Promise<T>((ok, ng) => { const t = setTimeout(() => ng(new Error('時間切れ')), ms); p.then(ok, ng).finally(() => clearTimeout(t)); });
+const OWN = 'five-odyssey:own';
+/** 自分用データをしまう。null で消す。ふつうの置き場所が使えなければ localStorage に置く。できたかを返す */
+export async function storeOwn(s: string | null) {
+  let db = true; try { await within(run<unknown>('readwrite', (f) => (s ? f.put(s, 'own') : f.delete('own')) as IDBRequest<unknown>), 5000); } catch { db = false; }
+  try { if (s && !db) { localStorage.setItem(OWN, s); return true; } localStorage.removeItem(OWN); } catch { /* 下で db の結果を返す */ }
+  return db;
+}
+export async function loadOwn() {
+  try { const s = localStorage.getItem(OWN); if (s) return s; } catch { /* 次を見る */ }
+  try { return ((await within(run('readonly', (s) => s.get('own')), 5000)) as string | undefined) ?? null; } catch { return null; }
+}

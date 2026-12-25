@@ -2,6 +2,15 @@ import { stage } from './stage.ts';
 
 export const esc = (s: string | number) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+let picker: HTMLInputElement | null = null;
+/** ファイルを選んでもらう。iPhoneでは、画面に置いていない部品だと選んだ後の知らせが来ないことがあるので、見えない形で置いておく。種類も絞らない（選べなくなることがある） */
+export function pickFile(use: (f: File) => void, none?: () => void) {
+  picker?.remove(); const i = (picker = document.createElement('input')); i.type = 'file'; i.tabIndex = -1; i.setAttribute('aria-hidden', 'true'); i.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+  i.addEventListener('change', () => { const f = i.files?.[0]; if (f) use(f); else none?.(); }); i.addEventListener('cancel', () => none?.()); document.body.append(i); i.click();
+}
+/** ファイルを文字として読む。うまくいかなければ別の読み方でもう一度 */
+export const readText = (f: File) => f.text().catch(() => new Promise<string>((ok, ng) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => ng(r.error); r.readAsText(f); }));
+
 /** キーボードとパッドで動かせるボタンのまとまり */
 export class Nav {
   root: HTMLElement;
