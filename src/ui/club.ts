@@ -15,6 +15,8 @@ export interface ClubDeps {
   choice: <T extends string>(h: H, id: string, label: string, now: T, opts: [T, string][], set: (v: T) => void) => string;
   crest: (t: TeamData) => string; roster: () => TeamData[]; pickTeam: (now: TeamData, ok: (t: TeamData) => void, back: () => void) => void; start: () => string;
   play: (c: Club, m: Match | null, team: (id: string) => TeamData) => void;
+  /** 自動で決めて、ハイライトを見せる */
+  watch: (c: Club, m: Match | null, team: (id: string) => TeamData) => void;
 }
 const btn = (id: string, n: string, cls = '', off = false) => `<button class="btn ${cls}" data-nav="${id}" ${off ? 'disabled' : ''}><span>${n}</span></button>`;
 /** 億円の数を読みやすく */
@@ -44,7 +46,7 @@ export class ClubUI {
   private setup() {
     const s = this.set, h: H = { back: this.d.title }, re = () => this.setup(); s.me ||= this.d.start(); const my = this.base(s.me), lg = K.leagueOf(my.league), all = TEAMS.filter((t) => K.leagueOf(t.league) === lg).length, sizes = [...new Set([8, 16, all - (all % 2)])].filter((n) => n <= all); if (!sizes.includes(s.n)) s.n = 8;
     h.me = () => this.d.pickTeam(my, (t) => { s.me = t.id; re(); }, re); h.go = () => { dropComp('club'); this.c = K.newClub({ me: s.me, n: s.n, min: s.min, seed: (Math.random() * 1e9) | 0 }); this.c.laps = s.laps; this.tab = 'home'; this.act(() => {}); };
-    this.show(`<section class="screen over csetup"><div class="head"><h2>経営モード</h2><span class="grow"></span><small>1年に${(s.n - 1) * s.laps}試合＋プレーオフ</small></div><div class="panel conf"><p>チームを任され、年俸の上限の中で強くしていきます。試合は自分で遊んでも、自動で決めてもかまいません。</p><div class="row"><span class="lab">チーム</span>${btn('me', `<span class="mine">${this.d.crest(my)}${esc(my.name)}</span>`)}</div>
+    this.show(`<section class="screen over csetup"><div class="head"><h2>経営モード</h2><span class="grow"></span><small>1年に${(s.n - 1) * s.laps}試合＋プレーオフ</small></div><div class="panel conf"><p>チームを任され、年俸の上限の中で強くしていきます。試合は自分で遊んでも、自動で決めてハイライトだけ見てもかまいません。</p><div class="row"><span class="lab">チーム</span>${btn('me', `<span class="mine">${this.d.crest(my)}${esc(my.name)}</span>`)}</div>
       ${this.d.choice(h, 'n', 'チームの数', String(s.n), sizes.map((n) => [String(n), String(n)]), (v) => { s.n = +v; if (s.n > 8) s.laps = 1; re(); })}${this.d.choice(h, 'laps', '対戦', String(s.laps), [['1', '1回ずつ'], ['2', '2回ずつ']], (v) => { s.laps = v === '2' ? 2 : 1; re(); })}
       ${this.d.choice(h, 'min', '1クォーター', String(s.min), [['1', '1分'], ['3', '3分'], ['5', '5分'], ['10', '10分']], (v) => { s.min = +v; re(); })}${this.d.choice(h, 'skill', '相手の強さ', settings.skill, SKILL, (v) => { settings.skill = v; saveSettings(); re(); })}
       <p>お金、年齢、契約はこのゲームのための設定で、本物とは関係ありません。</p></div><div class="row">${btn('back', 'もどる')}${btn('go', 'この内容で始める', 'primary')}</div></section>`, h, this.d.title, document.querySelector('.csetup') ? undefined : 'go');
@@ -64,7 +66,7 @@ export class ClubUI {
     const c = this.c!, bar = (t: string, note: string, b: string) => `<div class="nextg"><b>${t}</b><small>${note}</small><div class="row">${b}</div></div>`;
     if (c.phase === 'pre') { const no = K.cannotStart(c); h.go = () => { const go = () => this.act((q) => { K.startSeason(q, q.laps); this.tab = 'home'; }); if (K.payroll(c) > K.cap(c)) this.d.ask('年俸が上限を超えています', `このまま始めると、シーズンの終わりに、超えた分の1.5倍の税がかかります（今なら${yen(K.forecast(c).tax)}）。`, '始める', go, () => this.view()); else go(); }; return bar('シーズンの準備', no || `選手を入れ替えられます。今年の目標は${K.goalNow(c)}位以内です。`, btn('go', 'シーズンを始める', 'primary', !!no)); }
     if (c.phase === 'season') {
-      const n = K.next(c), q = c.comp!; if (n) { h.auto = () => { dropMid('club'); this.act(K.autoGame); }; h.go = () => { if (c.sq[c.me].length < 5) return; this.d.play(c, mid, T); }; const s = (id: string) => `${this.d.crest(T(id))}<span>${esc(T(id).short)}</span>`; return `<div class="nextg"><div class="vsn">${s(n.home)}<b>対</b>${s(n.away)}</div><small>${n.name}　${n.note}　${n.home === c.me ? '自分のコート' : '相手のコート'}　目標${c.goal}位以内</small><div class="row">${btn('auto', '自動で決める')}${btn('go', mid ? '試合の続きから' : '試合へ', 'primary')}</div></div>`; }
+      const n = K.next(c), q = c.comp!; if (n) { h.auto = () => { if (c.sq[c.me].length < 5) return; this.d.watch(c, mid, T); }; h.go = () => { if (c.sq[c.me].length < 5) return; this.d.play(c, mid, T); }; const s = (id: string) => `${this.d.crest(T(id))}<span>${esc(T(id).short)}</span>`; return `<div class="nextg"><div class="vsn">${s(n.home)}<b>対</b>${s(n.away)}</div><small>${n.name}　${n.note}　${n.home === c.me ? '自分のコート' : '相手のコート'}　目標${c.goal}位以内</small><div class="row">${btn('auto', '自動で決める')}${btn('go', mid ? '試合の続きから' : '試合へ', 'primary')}</div></div>`; }
       h.go = () => this.act((k) => K.rush(k, false)); return bar(alive(q) ? '相手の組が終わるのを待っています' : 'プレーオフが続いています', '自分の試合は、もうありません。', btn('go', '最後まで進める', 'primary'));
     }
     if (c.phase === 'sum') { h.go = () => this.act((k) => { K.toSummer(k); this.tab = 'home'; }); const s = c.sum, x = c.hist[0]; return `<div class="champ">${this.d.crest(T(x.champ))}<div><b>優勝　${esc(T(x.champ).name)}</b><p>あなた　${x.rank}位${x.res === `${x.rank}位` ? '' : `・${x.res}`}（目標${c.goal}位）　収支 ${yen(x.profit)}　信頼 ${s && s.trust >= 0 ? '+' : ''}${s?.trust ?? 0}</p></div><span class="grow"></span>${btn('go', '次へ', 'primary')}</div>`; }

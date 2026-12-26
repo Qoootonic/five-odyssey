@@ -24,9 +24,11 @@ import type { RuleId } from './sim/rules.ts';
 import type { Box, League, TeamData, TeamId } from './sim/types.ts';
 import { lum } from './ui/color.ts';
 import { ClubUI } from './ui/club.ts';
+import { Digest } from './render/digest.ts';
 import { bracketView, leaderView, schedule, standings } from './ui/comp.ts';
 import { esc, Nav, pickFile, readText } from './ui/dom.ts';
-import { clockText, Hud, qName } from './ui/hud.ts';
+import { clockText, qName } from './sim/clock.ts';
+import { Hud } from './ui/hud.ts';
 import { autoKits, clash, kitsFor, kitSvg } from './ui/kit.ts';
 import { Online, type NetStart } from './ui/online.ts';
 import { layoutStage, stage } from './ui/stage.ts';
@@ -105,7 +107,7 @@ function start() {
 /** コートに入って試合を始める */
 function enter(m: Match, again = false) {
   const { teams, rules, minutes } = m.o, home = teams[homeSide];
-  match = m; view.attract = false; view.setMatch(m, home); hud.build(m); live = true; paused = false; acc = 0; hud.lead = 0; quality.settle(); touch.reset(); if (drill) return;
+  match = m; view.attract = false; view.setMatch(m, home); hud.build(m); live = true; paused = false; acc = 0; hud.lead = 0; quality.settle(); touch.reset(); if (drill || m.phase === 'over') return;
   if (again) { hud.say('試合の続き', `${qName(m.q)}　残り ${clockText(m.clock)}`, '', 1.6); return; }
   if (game) { const n = nextGame(game.c); if (n) hud.say(n.name, n.note, '', 1.6); }
   hud.say(`${teams[0].short}　対　${teams[1].short}`, `${HALL_NAME[courtOf(home).hall]}　${rules === 'NBA' ? 'NBAルール' : '国際ルール'}　${minutes}分×4`, '', 1.6); hud.say('ジャンプボール', `ボールが上がりきる所で${input.device === 'touch' ? '画面の右側を長押し' : 'シュートボタン'}`, '', 1.4);
@@ -192,10 +194,12 @@ function keys(back: () => void, wait = '') {
 
 // ───────── リプレイ ─────────
 let queue: Clip[] = [], after: () => void = () => {}, camNo = 0, cue: { t: number; f: () => void } | null = null, pend: { t: number; kind: Clip['kind']; title: string; note: string } | null = null;
-function play(l: Clip[], then: () => void) { queue = l.slice(1); after = then; view.show = new ReplayPlayer(l[0], camNo++); hud.replay(`<b>REPLAY</b><strong>${esc(l[0].title)}</strong><span>${esc(l[0].note)}</span><small>${input.device === 'touch' ? 'タップ' : 'ボタン'}で次へ</small>`); }
+/** 自動の試合のハイライトを見せている間は true。結果が先に分からないようにする */
+let reel = false;
+function play(l: Clip[], then: () => void) { queue = l.slice(1); after = then; view.show = new ReplayPlayer(l[0], camNo++); hud.replay(`<b>${reel ? 'HIGHLIGHT' : 'REPLAY'}</b><strong>${esc(l[0].title)}</strong><span>${esc(l[0].note)}</span><small>${input.device === 'touch' ? 'タップ' : 'ボタン'}で次へ</small>${l.length > 1 ? '<button data-skip>全部とばす</button>' : ''}`); }
 function nextShow() { if (!view.show || cue) return; hud.wipe(); cue = { t: 0.24, f: () => { if (queue.length) play(queue, after); else { const f = after; stopShow(); f(); } } }; }
-function stopShow() { view.show = null; queue = []; cue = null; pend = null; hud.replay(''); }
-document.getElementById('app')!.addEventListener('pointerdown', (e) => { if (view.show && !ui.open) { e.preventDefault(); e.stopPropagation(); nextShow(); } }, true);
+function stopShow() { view.show = null; reel = false; queue = []; cue = null; pend = null; hud.replay(''); }
+document.getElementById('app')!.addEventListener('pointerdown', (e) => { if (view.show && !ui.open) { e.preventDefault(); e.stopPropagation(); if ((e.target as Element).closest?.('[data-skip]')) queue = []; nextShow(); } }, true);
 
 // ───────── トーナメントとリーグ戦 ─────────
 const LOOK = { team, crest }, KIND: Record<CompKind, string> = { cup: 'トーナメント', league: 'リーグ戦' };
@@ -226,12 +230,22 @@ function compView(c: Comp) {
   document.querySelector('.compv .body')?.scrollTo(at[0], at[1]);
 }
 /** 大会と経営の試合を始める。m があれば、その続き */
-function begin(c: Comp, m: Match | null, k?: Club, T = team) {
+function begin(c: Comp, m: Match | null, k?: Club, T = team, auto = false) {
   const n = nextGame(c)!, home = T(n.home), away = T(n.away), mine = n.home === c.me, kits = autoKits(home, away);
   const o = { teams: (mine ? [home, away] : [away, home]) as [TeamData, TeamData], rules: home.league === 'NBA' && away.league === 'NBA' ? 'NBA' as const : home.league !== 'NBA' && away.league !== 'NBA' ? 'FIBA' as const : c.rule, minutes: c.min, humans: [true, false] as [boolean, boolean], skill: settings.skill, seed: (Math.random() * 1e9) | 0, kits: (mine ? kits : [kits[1], kits[0]]) as [0 | 1, 0 | 1] };
+  if (auto) {
+    const d = new Digest(m ?? new Match(o)), say = () => `試合を進めています…　${qName(d.m.q)}`; ui.show(`<section class="screen over"><p data-dg>${say()}</p></section>`, {});
+    const go = () => {
+      if (!d.run(24)) { const e = document.querySelector('[data-dg]'); if (e) e.textContent = say(); setTimeout(go, 0); return; }
+      hud.wipe(); setTimeout(() => {
+        ui.clear(); stopShow(); rec.reset(); rec.clips = d.clips; game = { c, done: false, club: k }; drill = null; homeSide = mine ? 0 : 1; boxTeam = 0; enter(d.m); settle(); // 見ている途中で閉じても、結果は残る
+        if (rec.clips.length && settings.replay) { reel = true; play([...rec.clips], () => interval()); } else interval();
+      }, 240);
+    }; setTimeout(go, 30); return;
+  }
   hud.wipe(); ui.clear(); stopShow(); rec.reset(); setTimeout(() => { game = { c, done: false, club: k }; drill = null; homeSide = mine ? 0 : 1; enter(m ?? new Match(o), !!m); }, 240);
 }
-const club = new ClubUI({ ui, title, ask, choice, crest, roster: () => roster, pickTeam: (now, ok, back) => pickTeam('任されるチーム', now, '', ok, back), start: () => pick.me, play: (k, m, T) => begin(k.comp!, m, k, T) });
+const club = new ClubUI({ ui, title, ask, choice, crest, roster: () => roster, pickTeam: (now, ok, back) => pickTeam('任されるチーム', now, '', ok, back), start: () => pick.me, play: (k, m, T) => begin(k.comp!, m, k, T), watch: (k, m, T) => begin(k.comp!, m, k, T, true) });
 const cs = { pool: 'NBA' as PoolId, n: { cup: 8, league: 8 }, best: 1 as Best, laps: 1 as 1 | 2, po: 4 as 0 | 2 | 4 | 8, min: 3, rule: 'NBA' as RuleId, seeded: false, own: null as string[] | null };
 const poolOf = (p: PoolId) => roster.filter((t) => inPool(t, p));
 function compSetup(kind: CompKind) {
@@ -350,7 +364,7 @@ addEventListener('keydown', (e) => online.key(e.key));
 
 // ───────── 進行 ─────────
 input.onUi = (a) => {
-  if (view.show && !ui.open) { if (a === 'ok' || a === 'back' || a === 'pause') nextShow(); return; }
+  if (view.show && !ui.open) { if (a === 'ok' || a === 'back' || a === 'pause') { if (a !== 'ok') queue = []; nextShow(); } return; }
   if (!ui.open) { if (a === 'pause') pause(); return; }
   if (a === 'ok') ui.ok(); else if (a === 'back' || a === 'pause') ui.onBack?.(); else ui.move(a === 'left' ? -1 : a === 'right' ? 1 : 0, a === 'up' ? -1 : a === 'down' ? 1 : 0);
 };
@@ -378,14 +392,14 @@ function stepped(pad: Pad) {
   if (live) { const c = match.ctrl[me()]; view.target = match.ball.owner === c && match.phase !== 'ft' ? (match.target(match.p[c], pad)?.id ?? -1) : -1; }
   if (!net && (match.phase === 'break' || match.phase === 'over')) { if (live) { if (match.pt > 1.8 && !pend && !cue && !view.show && !ui.open) { if (match.phase === 'over' || match.q === 2) boxTeam = 0; interval(); } } else if (match.phase === 'over') demo(); else match.nextPeriod(); }
 }
-function song() { if (!live) return sound.song('menu'); if (match.phase === 'over') return sound.song(match.score[me()] > match.score[me() ? 0 : 1] ? 'win' : 'lose'); if (match.phase === 'break') return sound.song('half'); sound.song('match', ui.open || paused ? 0.5 : 0.62); }
+function song() { if (!live) return sound.song('menu'); if (reel) return sound.song('match', 0.62); if (match.phase === 'over') return sound.song(match.score[me()] > match.score[me() ? 0 : 1] ? 'win' : 'lose'); if (match.phase === 'break') return sound.song('half'); sound.song('match', ui.open || paused ? 0.5 : 0.62); }
 let last = performance.now(), wasOpen = true;
 function frame(now: number) {
   requestAnimationFrame(frame); const dt = Math.min(0.1, (now - last) / 1000); if (!quality.shouldDraw(now)) return; last = now; quality.measure(dt); input.poll(dt);
   if (wasOpen && !ui.open) guard = 1; wasOpen = ui.open;
   if (cue) { cue.t -= dt; if (cue.t <= 0) { const f = cue.f; cue = null; f(); } }
   let shown = dt; const hold = net ? false : paused || (live && ui.open && match.phase !== 'break' && match.phase !== 'over');
-  if (view.show) { shown = view.show.step(dt); if (view.show.hit) { view.hit(view.show.clip.m.ball.x > 0, view.show.clip.kind === 'dunk'); sound.play(view.show.clip.kind === 'dunk' ? 'dunk' : 'swish', 0.6); } if (view.show.done) nextShow(); }
+  if (view.show) { shown = view.show.step(dt); if (view.show.hit && view.show.clip.kind === 'block') sound.play('block', 0.7); else if (view.show.hit) { view.hit(view.show.clip.m.ball.x > 0, view.show.clip.kind === 'dunk'); sound.play(view.show.clip.kind === 'dunk' ? 'dunk' : 'swish', 0.6); } if (view.show.done) nextShow(); }
   if (net) netFrame(dt, now);
   else if (!view.show && !hold && !cue) { acc = Math.min(acc + dt, 0.1); while (acc >= DT) { acc -= DT; tick(); if (cue || view.show || (live && ui.open)) { acc = 0; break; } } }
   const still = net ? !net.moved && !net.intro : hold;

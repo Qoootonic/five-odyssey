@@ -86,7 +86,8 @@ export class View {
     const m = s.clip.m, end = Math.sign(s.clip.f[s.clip.at][0]) || 1, rim = end * (m.R.hl - m.R.rim), v = s.cam % 3, t = new THREE.Vector3();
     if (v === 0) t.set(rim - end * 3.2, 2.1, 6.4); else if (v === 1) t.set(rim + end * 2.6, 4.3, -3.6); else t.set(rim - end * 7.5, 1.7, clamp(z * 0.5, -3, 3) + 4.6);
     const far = hyp(x - rim, z) > 7; if (far && v !== 2) t.lerp(new THREE.Vector3(x - end * 1, 3.2, z + 6), 0.55);
-    if (this.shown !== s) { this.shown = s; this.rl.set(x, 1.6, z); this.rp.copy(t); } this.rp.lerp(t, 1 - Math.exp(-4 * dt)); this.rl.lerp(t.set(x * 0.6 + rim * 0.4, Math.max(1.5, y * 0.75 + 0.35), z * 0.7), 1 - Math.exp(-7 * dt)); this.cam.position.copy(this.rp); this.cam.lookAt(this.rl);
+    const wide = s.clip.kind === 'shot' || s.clip.kind === 'block', k = wide ? 0.85 : 0.6; if (wide) t.set(x - end * (v === 1 ? 3.5 : 6.2), 3.3, clamp(z + 6.2, 1, 8)); // 外からのシュートとブロックは、引いてボールを追う
+    if (this.shown !== s) { this.shown = s; this.rl.set(x, 1.6, z); this.rp.copy(t); } this.rp.lerp(t, 1 - Math.exp(-4 * dt)); this.rl.lerp(t.set(x * k + rim * (1 - k), Math.max(1.5, y * 0.75 + 0.35), z * (wide ? 0.9 : 0.7)), 1 - Math.exp(-7 * dt)); this.cam.position.copy(this.rp); this.cam.lookAt(this.rl);
   }
   screenOf(id: number, up = 2.35) { const v = this.players.pos[id].clone(); v.y += up; v.project(this.cam); const x = (v.x + 1) / 2, y = (1 - v.y) / 2, cx = clamp(x, 0.04, 0.96), cy = clamp(y, 0.12, 0.94); return { x: cx, y: cy, edge: cx !== x || cy !== y }; }
 }

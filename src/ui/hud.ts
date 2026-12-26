@@ -6,9 +6,8 @@ import type { Ev, TeamId } from '../sim/types.ts';
 import { esc } from './dom.ts';
 import { kitsOf } from './kit.ts';
 import { stage } from './stage.ts';
+import { clockText, qName } from '../sim/clock.ts';
 
-export const qName = (q: number) => (q > 4 ? `延長${q > 5 ? q - 4 : ''}` : `${q}Q`);
-export const clockText = (s: number) => (s < 60 ? (Math.ceil(s * 10) / 10).toFixed(1) : `${Math.floor(Math.ceil(s) / 60)}:${String(Math.ceil(s) % 60).padStart(2, '0')}`);
 export class Hud {
   private root: HTMLElement; private el: Record<string, HTMLElement> = {}; private cache: Record<string, string> = {}; private timer = 0; private queue: { big: string; small: string; cls: string; t: number; c: string }[] = []; private wipeEl = document.getElementById('wipe')!; private colors = ['', ''];
   /** オンラインでは操作が少し後のコマに効く。その秒数だけ、シュートの目盛りを先に進めて見せる */
