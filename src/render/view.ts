@@ -61,9 +61,11 @@ export class View {
     const show = this.show, m = show ? show.clip.m : this.match; if (!m || !this.arena) return; if (show) alpha = show.k;
     this.time += dt; this.cheer = Math.max(0, this.cheer - dt * 0.28); const lift = show ? 0.7 : m.phase === 'over' ? 0.9 : Math.max(this.cheer, 0.07); this.crowd += (lift - this.crowd) * Math.min(1, dt * 4); crowdMotion.time.value = this.time * 2; crowdMotion.wave.value = this.level === 'low' ? 0 : this.crowd;
     const b = m.ball, bx = b.ox + (b.x - b.ox) * alpha, by = b.oy + (b.y - b.oy) * alpha, bz = b.oz + (b.z - b.oz) * alpha, mx = bx - this.ball.position.x, mz = bz - this.ball.position.z, d = hyp(mx, mz);
-    this.ball.position.set(bx, by, bz); if (b.st !== 'held' && d > 0.001 && d < 2) this.ball.rotateOnWorldAxis(new THREE.Vector3(-mz / d, 0, mx / d), Math.min(0.5, d / BALL_R / 3)); else if (b.dribble) this.ball.rotateX(dt * 3);
+    // ドリブルは、遠くからでも弾んで見えるように少し高く描き、床に近いほど影を濃くする
+    const drib = b.st === 'held' && b.dribble, vy = drib ? BALL_R + (by - BALL_R) * 1.15 : by;
+    this.ball.position.set(bx, vy, bz); if (b.st !== 'held' && d > 0.001 && d < 2) this.ball.rotateOnWorldAxis(new THREE.Vector3(-mz / d, 0, mx / d), Math.min(0.5, d / BALL_R / 3)); else if (b.dribble) this.ball.rotateX(dt * 3);
     this.players.update(m, alpha, dt, this.time, this.ball.position);
-    this.blob.position.x = bx; this.blob.position.z = bz; this.blob.scale.setScalar(1 + by * 0.16); (this.blob.material as THREE.MeshBasicMaterial).opacity = 0.45 / (1 + by * 0.35);
+    this.blob.position.x = bx; this.blob.position.z = bz; this.blob.scale.setScalar(drib ? 1.3 - Math.min(0.45, by * 0.45) : 1 + by * 0.16); (this.blob.material as THREE.MeshBasicMaterial).opacity = drib ? 0.8 / (1 + Math.max(0, by - BALL_R) * 1.9) : 0.45 / (1 + by * 0.35);
     // こぼれ球の落ちる所
     const drop = !show && b.st === 'loose' && b.y > 1.6 && m.phase === 'live'; this.land.visible = drop; if (drop) { const T = (b.vy + Math.sqrt(b.vy * b.vy + 19.6 * Math.max(0, b.y - 1.9))) / 9.8; this.land.position.x = b.x + b.vx * T; this.land.position.z = b.z + b.vz * T; }
     for (const t of [0, 1]) { const r = this.rings[t], c = m.p[m.ctrl[t]]; r.visible = !show && !this.attract && m.o.humans[t] && !!c && m.phase !== 'break' && m.phase !== 'over'; if (r.visible) { const q = this.players.pos[c.id]; r.position.x = q.x; r.position.z = q.z; r.rotation.y = this.time * 1.2; r.scale.setScalar(c.run ? 1.18 : 1); } }

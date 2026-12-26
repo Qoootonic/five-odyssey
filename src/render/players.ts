@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Match } from '../sim/match.ts';
+import { BALL_R } from '../sim/rules.ts';
 import type { Player } from '../sim/types.ts';
 import { angDiff, clamp, hyp } from '../sim/util.ts';
 import { kitsOf, type Kit } from '../ui/kit.ts';
@@ -12,7 +13,7 @@ const REF_KIT: Kit = { shirt: '#c9ced6', shorts: '#14161c', trim: '#14161c', pat
 export class PlayersView {
   group = new THREE.Group();
   private rigs: Rig[] = [];
-  blobs: THREE.InstancedMesh;
+  blobs: THREE.InstancedMesh; private alpha = 1;
   private atlas = document.createElement('canvas');
   private tex: THREE.CanvasTexture;
   private vis: Vis[] = [];
@@ -40,16 +41,21 @@ export class PlayersView {
     }
     if (drew) this.tex.needsUpdate = true;
   }
+  /** ドリブルのボールの高さ。床で0、手元で1 */
+  private bounce(m: Match, p: Player) { const y = (m.ball.oy + (m.ball.y - m.ball.oy) * this.alpha - BALL_R) / (0.84 * m.reach(p) / 2.6); return clamp(y / (p.st === 'move' ? 0.595 : 1), 0, 1); }
   private pose(m: Match, p: Player | null, v: Vis, sp: number, time: number, i: number, dt: number): Pose {
     const run = clamp(sp / 7, 0, 1.05), s = Math.sin(v.ph), idle = Math.sin(time * 2.2 + i) * 0.02, amp = run * 0.92, own = p && m.ball.owner === p.id;
     // 近くで守るとき、ドリブルするときは腰を落とす
-    const near = p && !own && m.phase === 'live' && m.ctl && p.team !== m.poss && hyp(m.ball.x - p.x, m.ball.z - p.z) < 6; const want = near ? 1 : own && m.ball.dribble ? 0.55 : p ? 0.12 : 0; v.low += (want - v.low) * Math.min(1, dt * 7);
-    const l = v.low * (1 - run * 0.45);
+    const near = p && !own && m.phase === 'live' && m.ctl && p.team !== m.poss && hyp(m.ball.x - p.x, m.ball.z - p.z) < 6; const want = near ? 1 : own && m.ball.dribble ? 0.85 : p ? 0.12 : 0; v.low += (want - v.low) * Math.min(1, dt * 7);
+    // ドリブル：ボールが低いほど1に近い。押し出すときに沈み、受けるときに伸びる
+    const drib = own && m.ball.dribble && m.ball.st === 'held', c = drib ? this.bounce(m, p) : 1, dip = 1 - c * c;
+    const l = v.low * (1 - run * 0.45) + dip * 0.26 * (1 - run * 0.35);
     const o: Pose = {
       hip: 0.94 - l * 0.15 + Math.abs(Math.cos(v.ph)) * 0.045 * run + idle * 0.3, pitch: 0.03 + run * 0.2 + l * 0.27, roll: 0, twist: s * 0.2 * run, spread: 0.04 + l * 0.2,
       leg: [s * amp + run * 0.12 + l * 0.55, -s * amp + run * 0.12 + l * 0.55], knee: [0.08 + l * 0.8 + run * (0.3 + 0.95 * Math.max(0, Math.cos(v.ph))), 0.08 + l * 0.8 + run * (0.3 + 0.95 * Math.max(0, -Math.cos(v.ph)))],
       arm: [-s * amp * 0.9, s * amp * 0.9], abd: [0.14 + run * 0.08, 0.14 + run * 0.08], elbow: [0.3 + run * 1.1, 0.3 + run * 1.1], head: 0,
     };
+    if (drib) { o.roll = -p.side * (0.05 + dip * 0.07); o.twist -= p.side * dip * 0.1; o.pitch += dip * 0.06; }
     if (near) { const k = 1 - run * 0.4; o.arm = [0.5 + idle * 4, 0.75]; o.abd = [0.95 * k + 0.2, 0.8 * k + 0.2]; o.elbow = [0.6, 0.75]; }
     if (!p) return o;
     const u = p.dur > 0 ? clamp(p.t / p.dur, 0, 1) : 0, air = p.y > 0.03;
@@ -74,7 +80,7 @@ export class PlayersView {
     return o;
   }
   update(m: Match, alpha: number, dt: number, time: number, ball: THREE.Vector3) {
-    this.paint(m); const b = m.ball, L = new THREE.Matrix4();
+    this.paint(m); this.alpha = alpha; const b = m.ball, L = new THREE.Matrix4();
     for (let i = 0; i < N; i++) {
       const p = m.p[i] ?? null, v = this.vis[i], r = this.rigs[i]; let x: number, z: number, y = 0, face: number;
       r.mesh.visible = !!p || !m.o.practice; if (!r.mesh.visible) { this.blobs.setMatrixAt(i, L.makeScale(0, 0, 0)); continue; }
@@ -109,16 +115,16 @@ export class PlayersView {
       const s = j ? -1 : 1, c = BN.clav + j * 4, up = c + 1; let ik = false;
       if (own && p) {
         const both = !b.dribble && !(p.st === 'layup' && p.t / p.dur > 0.35) && p.st !== 'dunk', shot = p.st === 'jumper' || p.st === 'ftshot';
-        if (b.dribble && j === main) { ik = true; hd.copy(ball); hd.y = Math.max(ball.y + 0.13, 0.62 * S); }
+        if (b.dribble && j === main) { ik = true; hd.copy(ball); hd.y = Math.max(ball.y + 0.13, 0.8 * S); }
         else if (!b.dribble && (both || j === main)) { ik = true; hd.copy(ball); if ((shot || p.st === 'layup' || p.st === 'dunk') && j === main) { /* ダンクは、下から支えた手をボールの後ろへ回す */ const k = p.st === 'dunk' ? clamp((p.t / p.dur - 0.3) / 0.35, 0, 1) : 0, bk = 0.08 + 0.035 * k; hd.x -= cf * bk; hd.z -= sf * bk; hd.y -= 0.08 * (1 - k); } else { hd.x += sf * s * 0.13; hd.z -= cf * s * 0.13; } }
       } else if (p?.st === 'hang') { ik = true; hd.set(m.rimX(p.team) - m.dir[p.team] * 0.24, 3.08, z * 0.5 - cf * s * 0.13); }
-      const raise = ik ? clamp((hd.y - (W[2].elements[13] + 0.05)) * 0.9, 0, 0.5) : clamp((Math.max(o.arm[j], o.abd[j]) - 0.9) * 0.24, 0, 0.5); node(c, W[2], rel(2, c), 0, 0, s * raise);
+      const raise = ik ? clamp((hd.y - (W[2].elements[13] + 0.05)) * 0.9, b.dribble && own && j === main ? -0.16 : 0, 0.5) : clamp((Math.max(o.arm[j], o.abd[j]) - 0.9) * 0.24, 0, 0.5); node(c, W[2], rel(2, c), 0, 0, s * raise);
       const so = rel(c, up); node(up, W[c], so, -o.arm[j], 0, s * (o.abd[j] - raise));
       if (ik) {
         sh.setFromMatrixPosition(W[up]); const L1 = J[up].distanceTo(J[up + 1]) * S, L2 = (J[up + 1].distanceTo(J[up + 2]) + 0.075) * S; d.subVectors(hd, sh); const len = clamp(d.length(), 0.16, (L1 + L2) * 0.995); d.normalize(); hd.copy(sh).addScaledVector(d, len);
         const a = (L1 * L1 - L2 * L2 + len * len) / (2 * len), h = Math.sqrt(Math.max(0, L1 * L1 - a * a)); bend.set(sf * s * 0.75 - cf * 0.4, -0.8, -cf * s * 0.75 - sf * 0.4); bend.addScaledVector(d, -bend.dot(d)).normalize(); el.copy(sh).addScaledVector(d, a).addScaledVector(bend, h);
         const set = (k: number, from: THREE.Vector3, to: THREE.Vector3) => { const yy = from.clone().sub(to).normalize(); za.copy(bend).negate().addScaledVector(yy, bend.dot(yy)).normalize(); xa.crossVectors(yy, za); M.makeBasis(xa, yy, za); W[k].compose(from, q.setFromRotationMatrix(M), t.set(S, S, S)); };
-        set(up, sh, el); set(up + 1, el, hd); node(up + 2, W[up + 1], down(up + 1, up + 2), b.dribble && j === main ? -0.55 : 0, 0, 0);
+        set(up, sh, el); set(up + 1, el, hd); node(up + 2, W[up + 1], down(up + 1, up + 2), b.dribble && j === main && p ? -0.95 + 0.85 * (1 - this.bounce(m, p)) : 0, 0, 0);
       } else { node(up + 1, W[up], down(up, up + 1), -o.elbow[j], 0, 0); node(up + 2, W[up + 1], down(up + 1, up + 2), -0.12, 0, 0); }
     }
     wear(r);
