@@ -107,7 +107,7 @@ function start() {
 /** コートに入って試合を始める */
 function enter(m: Match, again = false) {
   const { teams, rules, minutes } = m.o, home = teams[homeSide];
-  match = m; view.attract = false; view.setMatch(m, home); hud.build(m); live = true; paused = false; acc = 0; hud.lead = 0; quality.settle(); touch.reset(); if (drill || m.phase === 'over') return;
+  match = m; view.attract = false; view.setMatch(m, home); hud.build(m); live = true; paused = false; acc = 0; hud.lead = 0; quality.settle(); touch.reset(); if (drill || m.phase === 'over') return; if (!net && m.manual[0] !== (settings.subs === 'self')) m.setManual(0, settings.subs === 'self');
   if (again) { hud.say('試合の続き', `${qName(m.q)}　残り ${clockText(m.clock)}`, '', 1.6); return; }
   if (game) { const n = nextGame(game.c); if (n) hud.say(n.name, n.note, '', 1.6); }
   hud.say(`${teams[0].short}　対　${teams[1].short}`, `${HALL_NAME[courtOf(home).hall]}　${rules === 'NBA' ? 'NBAルール' : '国際ルール'}　${minutes}分×4`, '', 1.6); hud.say('ジャンプボール', `ボールが上がりきる所で${input.device === 'touch' ? settings.touch === 'puni' ? '画面の右側を長押し' : '［ブロック］' : 'シュートボタン'}`, '', 1.4);
@@ -124,17 +124,39 @@ function interval() {
   const over = match.phase === 'over', h: Record<string, () => void> = {}, redo = () => interval(); for (const t of [0, 1] as TeamId[]) h[`b${t}`] = () => { boxTeam = t; redo(); };
   if (game && !over) stash(); const back = game && leave(game);
   const wait = !!net && !over && net.ready[me()], win = match.score[me()] > match.score[me() ? 0 : 1], next = match.q >= 4 ? '延長へ' : `第${match.q + 1}クォーターへ`; h.next = () => { if (over) { demo(); if (back) back(); else setup(); return; } if (net) { net.ls.command({ k: 'ready' }); return; } match.nextPeriod(); opened(); }; h.room = () => { demo(); online.back(); }; h.again = () => { start(); }; h.title = () => { demo(); title(); };
+  h.subs = () => subsView(interval);
   h.clips = () => { ui.clear(); play([...rec.clips], () => interval()); };
   const pts = [0, 1].flatMap((t) => match.box[t].map((b, i) => ({ b, n: match.o.teams[t].players[i], t, v: b.pts + (b.or + b.dr) * 1.1 + b.ast * 1.4 + (b.stl + b.blk) * 2 - b.to * 1.2 - (b.fga - b.fgm) * 0.6 }))).sort((x, y) => y.v + (match.score[y.t] > match.score[y.t ? 0 : 1] ? 4 : 0) - x.v - (match.score[x.t] > match.score[x.t ? 0 : 1] ? 4 : 0))[0];
   ui.show(`<section class="screen over stats2"><h2>${over ? (win ? '勝利！' : '敗戦…') : match.q === 2 ? 'ハーフタイム' : `${match.q > 4 ? qName(match.q) : `第${match.q}クォーター`}終了`}</h2>${lineScore()}${over && pts ? `<p class="mvp">この試合のMVP　<b>${esc(pts.n.name)}</b>（${esc(match.o.teams[pts.t].short)}）　${pts.b.pts}得点・${pts.b.or + pts.b.dr}リバウンド・${pts.b.ast}アシスト</p>` : ''}
-    <div class="row">${[0, 1].map((t) => btn(`b${t}`, esc(match.o.teams[t].short), boxTeam === t ? 'on' : '')).join('')}</div>${boxHtml(boxTeam)}<div class="row">${over ? btn('title', 'タイトルへ') + (net || back ? '' : btn('again', 'もう一度')) : ''}${rec.clips.length && (over || !net) ? btn('clips', 'リプレイ') : ''}${net && over ? btn('room', '部屋にもどる', 'primary') : btn('next', over ? (back ? (game?.club ? '経営の画面へ' : '大会の画面へ') : '試合の準備へ') : wait ? '相手を待っています…' : next, 'primary', wait ? 'disabled' : '')}</div></section>`, h, null, document.querySelector('.stats2') ? undefined : net && over ? 'room' : 'next');
+    <div class="row">${[0, 1].map((t) => btn(`b${t}`, esc(match.o.teams[t].short), boxTeam === t ? 'on' : '')).join('')}</div>${boxHtml(boxTeam)}<div class="row">${over ? btn('title', 'タイトルへ') + (net || back ? '' : btn('again', 'もう一度')) : ''}${over ? '' : btn('subs', '選手交代')}${rec.clips.length && (over || !net) ? btn('clips', 'リプレイ') : ''}${net && over ? btn('room', '部屋にもどる', 'primary') : btn('next', over ? (back ? (game?.club ? '経営の画面へ' : '大会の画面へ') : '試合の準備へ') : wait ? '相手を待っています…' : next, 'primary', wait ? 'disabled' : '')}</div></section>`, h, null, document.querySelector('.stats2') ? undefined : net && over ? 'room' : 'next');
 }
 /** 次のクォーターの始まり */
 function opened() { ui.clear(); hud.wipe(); hud.say(qName(match.q), match.q === 3 ? '攻める向きが入れ替わります' : match.q > 4 ? '同点のため延長' : '', '', 1.4); }
 function pause() {
   if (!live || view.show || match.phase === 'over' || match.phase === 'break') return; if (net) { if (!net.paused && !net.intro) net.ls.command({ k: 'busy', v: true }); return; } if (drill) { drillPause(); return; } stash(); const kind = game && leave(game); paused = true; touch.reset(); const back = () => { paused = false; ui.clear(); input.poll(0); };
-  ui.show(`<section class="screen over pausem"><h2>一時停止</h2><p style="margin:0">${qName(match.q)}　${clockText(match.clock)}　${esc(match.o.teams[0].short)} ${match.score[0]} - ${match.score[1]} ${esc(match.o.teams[1].short)}</p><div class="menu">${btn('back', '試合にもどる', 'primary')}${btn('box', 'スタッツ')}${btn('how', '遊び方')}${btn('config', '設定')}${btn('quit', kind ? `中断して${game?.club ? '経営' : '大会'}の画面へ` : '試合をやめる')}</div>${zoomRow()}</section>`,
-    { back, box: () => stats(pause), how: () => how(pause), config: () => config(pause), quit: () => kind ? (demo(), kind()) : ask('試合をやめますか？', '途中の結果は残りません。', 'やめる', () => { demo(); title(); }, pause), ...zoomH(pause) }, back);
+  ui.show(`<section class="screen over pausem"><h2>一時停止</h2><p style="margin:0">${qName(match.q)}　${clockText(match.clock)}　${esc(match.o.teams[0].short)} ${match.score[0]} - ${match.score[1]} ${esc(match.o.teams[1].short)}</p><div class="menu">${btn('back', '試合にもどる', 'primary')}${btn('subs', '選手交代')}${btn('box', 'スタッツ')}${btn('how', '遊び方')}${btn('config', '設定')}${btn('quit', kind ? `中断して${game?.club ? '経営' : '大会'}の画面へ` : '試合をやめる')}</div>${zoomRow()}</section>`,
+    { back, subs: () => subsView(pause), box: () => stats(pause), how: () => how(pause), config: () => config(pause), quit: () => kind ? (demo(), kind()) : ask('試合をやめますか？', '途中の結果は残りません。', 'やめる', () => { demo(); title(); }, pause), ...zoomH(pause) }, back);
+}
+/** 選手交代。コートの選手と控えを1人ずつ選ぶと、次にボールが止まったときに入れ替わる */
+let subPick = -1, subsAgain: () => void = () => {};
+function subsView(back: () => void, focus?: string) {
+  subsAgain = () => subsView(back);
+  const t = me(), m = match, l = m.o.teams[t].players, on = m.team(t).map((p) => p.who), h: Record<string, () => void> = {}, re = (f?: string) => { if (!net && game) stash(); subsView(back, f); };
+  const leave2 = () => { subPick = -1; back(); }, done = (k: string, v: object, local: () => void) => { if (net) net.ls.command({ k, ...v }); else local(); };
+  const mode = (v: 'auto' | 'self') => { settings.subs = v; saveSettings(); subPick = -1; done('man', { v: v === 'self' }, () => m.setManual(t, v === 'self')); re(`man-${v}`); };
+  const row = (i: number) => {
+    const p = m.p.find((q) => q.team === t && q.who === i), out = m.out[t].includes(i), b = m.box[t][i], st = p ? p.stamina : m.rest[t][i] ?? 1, plan = m.plan[t].find(([a, c]) => a === i || c === i), id = `s${i}`;
+    h[id] = () => {
+      if (subPick < 0 || on.includes(subPick) === on.includes(i)) { subPick = subPick === i ? -1 : i; re(id); return; }
+      const [a, c] = on.includes(i) ? [i, subPick] : [subPick, i]; subPick = -1; settings.subs = 'self'; saveSettings(); done('sub', { o: a, i: c }, () => m.orderSub(t, a, c)); re(id);
+    };
+    return `<button class="pl sb ${subPick === i ? 'sel' : ''} ${plan ? 'pln' : ''} ${out ? 'dim' : ''}" data-nav="${id}" ${out && !p ? 'disabled' : ''}><i>${esc(l[i].pos)}</i><strong>${esc(l[i].name)}<small class="${b.pf >= m.R.foulOut - 1 ? 'bad' : ''}">${plan ? (plan[0] === i ? `→ ${esc(l[plan[1]].name)}` : '次に入ります') : `${b.pts}点　${out ? '退場' : `反則${b.pf}`}`}</small></strong><em>${overall(l[i])}</em><u class="${st < 0.42 ? 'low' : ''}" style="--v:${Math.round(st * 100)}%"></u></button>`;
+  };
+  const self = m.manual[t], n = m.plan[t].length; h.undo = () => { done('man', { v: self }, () => m.setManual(t, self)); re(); };
+  const bench = l.map((_, i) => i).filter((i) => !on.includes(i)).sort((a, b) => +m.out[t].includes(a) - +m.out[t].includes(b) || overall(l[b]) - overall(l[a]));
+  ui.show(`<section class="screen over subsv"><div class="head"><h2>選手交代</h2>${choice(h, 'man', '', self ? 'self' : 'auto', [['auto', 'おまかせ'], ['self', '自分で決める']], mode)}<span class="grow"></span>${n ? btn('undo', '取り消す') : ''}${btn('back', 'もどる', 'primary')}</div>
+    <p>${subPick >= 0 ? `<b>${esc(l[subPick].name)}</b>と代わる${on.includes(subPick) ? '控え' : 'コート'}の選手を選んでください` : n ? `次にボールが止まったら、${n}人が交代します` : self ? 'コートと控えから1人ずつ選んでください。退場のときだけ、自動で代わります' : '疲れた選手は自動で代わります。選手を選ぶと「自分で決める」に変わります'}</p>
+    <div class="cols"><div><h3>コート</h3><div class="list">${on.map(row).join('')}</div></div><div><h3>控え</h3><div class="list">${bench.map(row).join('')}</div></div></div></section>`, { ...h, back: leave2 }, leave2, focus);
 }
 function stats(back: () => void, t: TeamId = me()) { ui.show(`<section class="screen over"><h2>スタッツ</h2>${lineScore()}<div class="row">${[0, 1].map((i) => btn(`b${i}`, esc(match.o.teams[i].short), i === t ? 'on' : '')).join('')}</div>${boxHtml(t)}${btn('back', 'もどる', 'primary')}</section>`, { b0: () => stats(back, 0), b1: () => stats(back, 1), back }, back); }
 function ask(q: string, note: string, yes: string, ok: () => void, no: () => void) { ui.show(`<section class="screen over"><h2>${q}</h2><p>${note}</p><div class="menu">${btn('no', 'もどる')}${btn('yes', yes, 'primary')}</div></section>`, { no, yes: ok }, no, 'no'); }
@@ -147,7 +169,7 @@ function how(back: () => void) {
     <h3>攻め</h3><p>${T('pass', n('右側をタップ', 'パス'))} パス（${t && ab ? 'ボタンを押したまま味方の方へすべらせ、離すと出ます。軽く押すだけなら、スティックを倒した方の味方へ' : 'スティックを倒した方の味方へ'}。足元に白い輪が出ます）　${T('lob', n('上へはじく', 'ロブ'))} 浮き球のパス　${T('move', n('横へはじく', 'ドリブル'))} ドリブル技　${T('call', n('下へはじく', '呼ぶ'))} 味方が壁を作る（スクリーン）</p>
     <h3>守り</h3><p>${T('pass', n('タップ', '切替'))} ボールに近い味方へ切替　${T('shoot', n('上へはじく', 'ブロック'))} ブロックとリバウンド　${T('move', n('横へはじく', '奪う'))} スティール（失敗すると反則になることがあります）　${T('lob', n('長押し', '寄せる'))} 相手の前に立って体を寄せる　${T('call', n('下へはじく', '味方'))} 味方が手助けに来る</p>
     <h3>覚えておきたいルール</h3><p>24秒以内にシュート（攻撃リバウンドの後は14秒）。8秒以内に相手側へ運び、運んだ後は自分側へ戻れません。ゴール下の色の付いた所に、攻撃側は3秒を超えていられません。${match?.o.rules === 'NBA' ? 'NBAでは守備側にも3秒の決まりがあります。' : ''}ドリブルをやめた後に歩くとトラベリング、もう一度つくとダブルドリブルです。</p><p>選手の反則はNBAで6つ、国際ルールで5つで退場。1クォーターのチームの反則が5つ目からは、相手にフリースローが与えられます。</p>
-    <h3>そのほか</h3><p>選手の大きさは、試合中でも${t ? '右上の ＋ と －' : '<kbd>＋</kbd><kbd>－</kbd>キー'}か一時停止の画面で変えられます。疲れた選手は、ボールが止まったときに自動で交代します。</p></div>${btn('back', 'もどる', 'primary')}</section>`, { back }, back);
+    <h3>そのほか</h3><p>選手の大きさは、試合中でも${t ? '右上の ＋ と －' : '<kbd>＋</kbd><kbd>－</kbd>キー'}か一時停止の画面で変えられます。疲れた選手は、ボールが止まったときに自動で交代します。一時停止かクォーターの合間の［選手交代］で、自分で選ぶこともできます。</p></div>${btn('back', 'もどる', 'primary')}</section>`, { back }, back);
 }
 function config(back: () => void) {
   const h: Record<string, () => void> = { back, keys: () => keys(() => config(back)), edit: () => editPad(() => config(back)), sound: () => sounds(() => config(back)), own: () => ownData(() => config(back)), bk: () => backup(() => config(back)) }, redo = () => { saveSettings(); config(back); }; Object.assign(h, zoomH(() => config(back)));
@@ -333,8 +355,8 @@ function startNet(s: NetStart) {
   online.onSnap = (n, f, x) => { if (n === s.n) g.gotSnap(f, x); };
   l.onBin = (u) => g.ls.recv(u, performance.now());
   g.onSwap = () => { match = g.match; view.swap(match); };
-  g.onCmd = () => { if (document.querySelector('.npause')) netPause(); else if (g.waiting && document.querySelector('.stats2')) interval(); };
-  enter(g.match); stall = g.ls.heard = performance.now();
+  g.onCmd = () => { if (document.querySelector('.subsv')) subsAgain(); else if (document.querySelector('.npause')) netPause(); else if (g.waiting && document.querySelector('.stats2')) interval(); };
+  enter(g.match); if (settings.subs === 'self') g.ls.command({ k: 'man', v: true }); stall = g.ls.heard = performance.now();
 }
 function endNet() {
   if (net && online.link) for (let i = 0; i < 3; i++) online.link.sendBin(net.ls.packet(performance.now())); // 最後の操作が相手へ届くように
@@ -348,8 +370,8 @@ function netLost(why: string) {
 const netSend = () => online.link?.sendBin(net!.ls.packet(performance.now()));
 function netPause() {
   if (!net) return; const mine = net.busy[me()], go = () => net?.ls.command({ k: 'busy', v: false });
-  ui.show(`<section class="screen over npause pausem"><h2>${mine ? '一時停止' : '相手が一時停止中'}</h2><p class="notes">${online.status}（往復 約${Math.round(net.ls.rtt)}ミリ秒）　止めておけるのは1分までです</p><div class="menu">${mine ? btn('go', '試合にもどる', 'primary') : ''}${btn('box', 'スタッツ')}${btn('how', '遊び方')}${btn('config', '設定')}${btn('quit', '試合をやめる')}</div>${zoomRow()}</section>`,
-    { go, box: () => stats(netPause), how: () => how(netPause), config: () => config(netPause), quit: () => ask('試合をやめますか？', '相手との対戦が終わります。', 'やめる', title, netPause), ...zoomH(netPause) }, mine ? go : null, mine ? 'go' : 'box');
+  ui.show(`<section class="screen over npause pausem"><h2>${mine ? '一時停止' : '相手が一時停止中'}</h2><p class="notes">${online.status}（往復 約${Math.round(net.ls.rtt)}ミリ秒）　止めておけるのは1分までです</p><div class="menu">${mine ? btn('go', '試合にもどる', 'primary') : ''}${btn('subs', '選手交代')}${btn('box', 'スタッツ')}${btn('how', '遊び方')}${btn('config', '設定')}${btn('quit', '試合をやめる')}</div>${zoomRow()}</section>`,
+    { go, subs: () => subsView(netPause), box: () => stats(netPause), how: () => how(netPause), config: () => config(netPause), quit: () => ask('試合をやめますか？', '相手との対戦が終わります。', 'やめる', title, netPause), ...zoomH(netPause) }, mine ? go : null, mine ? 'go' : 'box');
 }
 /** オンライン対戦の1画面分。両方の操作がそろったコマだけを進める */
 function netFrame(dt: number, now: number) {

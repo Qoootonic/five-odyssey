@@ -22,6 +22,8 @@ export interface Settings {
   dash: 'flick' | 'always' | 'far';
   /** 選手の大きさ（カメラの近さ）。0=一番引き、1=一番寄り。画面には10倍した数を出す */
   zoom: number; /** 大きさの目盛りの版。2から、5が前の10と同じ大きさ */ zoomV: number;
+  /** 選手交代を自動にするか、自分で決めるか */
+  subs: 'auto' | 'self';
   /** オンライン対戦で直接つながず、いつも中継を使う */
   relayOnly: boolean;
   /** 自分用データがあるとき、本物の名前とエンブレムを出す */
@@ -29,7 +31,7 @@ export interface Settings {
 }
 export const DEFAULT_POS: Settings['pos'] = { stick: [0.15, 0.7], btns: [0.86, 0.66], dash: [0.69, 0.84], act: [0.86, 0.62] };
 const KEY = 'five-odyssey:settings';
-export const settings: Settings = { quality: 'auto', skill: 'normal', touch: 'puni', size: 1, opacity: 0.6, pos: structuredClone(DEFAULT_POS), vBgm: 0.6, vFx: 0.8, bankName: '', replay: true, dash: 'flick', zoom: 0.5, zoomV: 2, relayOnly: false, real: true };
+export const settings: Settings = { quality: 'auto', skill: 'normal', touch: 'puni', size: 1, opacity: 0.6, pos: structuredClone(DEFAULT_POS), vBgm: 0.6, vFx: 0.8, bankName: '', replay: true, dash: 'flick', zoom: 0.5, zoomV: 2, subs: 'auto', relayOnly: false, real: true };
 settings.zoomV = 1; try { const raw = localStorage.getItem(KEY); if (raw) Object.assign(settings, JSON.parse(raw)); } catch { /* 初期値で続行 */ }
 settings.pos = { ...structuredClone(DEFAULT_POS), ...settings.pos }; if (!['puni', 'pad', 'act'].includes(settings.touch)) settings.touch = 'puni';
 if (typeof settings.zoom !== 'number' || !(settings.zoom >= 0 && settings.zoom <= 1)) settings.zoom = 0.5;

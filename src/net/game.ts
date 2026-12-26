@@ -64,9 +64,11 @@ export class NetGame {
   private apply(by: TeamId, c: Cmd) {
     if (c.k === 'busy') { const v = c.v === true && !this.waiting && !this.over; if (this.busy[by] !== v) { if (!this.paused) this.wait = 0; this.busy[by] = v; } }
     else if (c.k === 'ready' && this.waiting) this.ready[by] = true;
+    else if (c.k === 'sub' && !this.over && Number.isInteger(c.o) && Number.isInteger(c.i)) this.match.orderSub(by, c.o as number, c.i as number);
+    else if (c.k === 'man' && !this.over) this.match.setManual(by, c.v === true);
   }
   hash(): number {
-    const m = this.match, b = m.ball, v = [m.rng.s, m.clock, m.shot, m.pt, m.q, m.poss, b.x, b.y, b.z, b.owner, ...m.score, ...m.fouls, ...m.ctrl, this.wait], f = new Float64Array(v.length + m.p.length * 5);
+    const m = this.match, b = m.ball, v = [m.rng.s, m.clock, m.shot, m.pt, m.q, m.poss, b.x, b.y, b.z, b.owner, ...m.score, ...m.fouls, ...m.ctrl, this.wait, +m.manual[0], +m.manual[1], ...m.plan.map((l) => l.reduce((s, [a, c]) => s * 97 + a * 31 + c + 1, 0) % 1e9)], f = new Float64Array(v.length + m.p.length * 5);
     f.set(v);
     m.p.forEach((p, i) => f.set([p.x, p.z, p.face, p.stamina, p.who], v.length + i * 5));
     let h = 2166136261;

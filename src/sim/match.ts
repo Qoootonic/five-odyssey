@@ -162,24 +162,44 @@ export class Match {
   }
 
   // ───────── 交代
+  /** 自分で交代を決めるか（人が動かすチームだけ） */ manual: [boolean, boolean] = [false, false];
+  /** 次にボールが止まったときの交代。[下がる選手, 入る選手] の名簿の番号 */ plan: [[number, number][], [number, number][]] = [[], []];
+  onCourt(t: TeamId, who: number) { return this.p.some((p) => p.team === t && p.who === who); }
+  /** 交代を頼む。どちらかの選手がすでに予定に入っていたら、新しい方にする。頼んだ後は、自動の交代を止める */
+  orderSub(t: TeamId, out: number, inn: number): boolean {
+    if (this.o.practice || !this.o.teams[t].players[inn] || !this.onCourt(t, out) || this.onCourt(t, inn) || this.out[t].includes(inn)) return false;
+    this.plan[t] = [...this.plan[t].filter(([a, b]) => a !== out && b !== inn), [out, inn]]; this.manual[t] = true; return true;
+  }
+  /** 自動と自分の切り替え。どちらも、まだ入っていない交代は取り消す */
+  setManual(t: TeamId, v: boolean) { this.manual[t] = v; this.plan[t] = []; }
   private subs() {
+    const flow = this.restart?.type === 'inbound' && this.restart.run; // 得点の後すぐ続くときは、止まったことにしない
+    for (const t of [0, 1] as TeamId[]) if (this.plan[t].length && !flow) {
+      const wait: [number, number][] = [];
+      for (const [a, b] of this.plan[t]) {
+        const p = this.p.find((q) => q.team === t && q.who === a); if (!p || this.onCourt(t, b) || this.out[t].includes(b)) continue;
+        if (this.restart?.type === 'ft' && this.restart.shooter === p.id && !this.out[t].includes(a)) wait.push([a, b]); else this.sub(p, b); // フリースローを打つ選手は、打ち終わってから
+      }
+      this.plan[t] = wait;
+    }
     for (const t of [0, 1] as TeamId[]) {
       const n = this.team(t).length; if (n < 5) return;
       for (const p of this.team(t)) {
         const gone = this.out[t].includes(p.who);
-        if (!gone && p.stamina > 0.42) continue;
+        if (!gone && (p.stamina > 0.42 || (this.manual[t] && this.human(t)))) continue;
         if (this.restart?.type === 'ft' && this.restart.shooter === p.id && !gone) continue;
         const on = this.team(t).map((q) => q.who), l = this.o.teams[t].players, free = l.map((_, i) => i).filter((i) => !on.includes(i) && !this.out[t].includes(i));
         const big = (i: number) => (l[i].pos === 'C' || l[i].pos === 'PF' ? 1 : 0), rest = (i: number) => this.rest[t][i] ?? 1;
         const best = free.filter((i) => gone || rest(i) > 0.8).sort((a, b) => overall(l[b]) - Math.abs(big(b) - big(p.who)) * 14 - (overall(l[a]) - Math.abs(big(a) - big(p.who)) * 14))[0];
         if (best !== undefined) this.sub(p, best);
       }
+      if (this.manual[t] && this.human(t)) continue;
       // 休んだ主力を戻す
       for (const p of this.team(t)) if (p.who >= 5) { const on = this.team(t).map((q) => q.who), s = [0, 1, 2, 3, 4].find((i) => !on.includes(i) && !this.out[t].includes(i) && (this.rest[t][i] ?? 1) > 0.92 && (i === p.id % 5)); if (s !== undefined) this.sub(p, s); }
     }
   }
   rest: [Record<number, number>, Record<number, number>] = [{}, {}];
-  sub(p: Player, who: number) { this.rest[p.team][p.who] = p.stamina; p.who = who; p.info = this.o.teams[p.team].players[who]; p.stamina = this.rest[p.team][who] ?? 1; }
+  sub(p: Player, who: number) { this.ev.push({ type: 'sub', team: p.team, out: p.who, in: who }); this.rest[p.team][p.who] = p.stamina; p.who = who; p.info = this.o.teams[p.team].players[who]; p.stamina = this.rest[p.team][who] ?? 1; }
 
   // ───────── 反則
   /** d が反則した。shotFoul は 0=シュート中でない */

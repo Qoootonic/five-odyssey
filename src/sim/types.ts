@@ -37,6 +37,7 @@ export type Restart =
 export type Ev =
   | { type: 'dribble' | 'pass' | 'catch' | 'squeak' | 'swish' | 'rim' | 'board' | 'dunk' | 'block' | 'whistle' | 'tipoff' | 'buzzer' | 'shotclock' | 'perfect'; v?: number }
   | { type: 'score'; team: TeamId; id: number; pts: number; kind: Shot['kind']; buzzer: boolean; ft: boolean; dist: number }
+  | { type: 'sub'; team: TeamId; out: number; in: number }
   | { type: 'call'; title: string; note: string; team: TeamId | -1 };
 export type SkillId = 'easy' | 'normal' | 'hard';
 export interface Opts {
