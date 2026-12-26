@@ -7,7 +7,7 @@ export interface Kit { shirt: string; shorts: string; trim: string; /** 柄の�
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0; return (h ^ (h >>> 13)) >>> 0; };
 export const colorGap = (a: string, b: string) => { const p = rgb(a), q = rgb(b); return Math.hypot((p[0] - q[0]) * 0.9, (p[1] - q[1]) * 1.2, (p[2] - q[2]) * 0.8); };
 const on = (bg: string, ...want: string[]) => want.find((w) => Math.abs(lum(bg) - lum(w)) > 0.3) ?? (lum(bg) > 0.5 ? '#141a2c' : '#ffffff');
-const mix = (a: string, b: string, k: number) => { const p = rgb(a), q = rgb(b); return `#${p.map((v, i) => Math.round((v + (q[i] - v) * k) * 255).toString(16).padStart(2, '0')).join('')}`; };
+export const mix = (a: string, b: string, k: number) => { const p = rgb(a), q = rgb(b); return `#${p.map((v, i) => Math.round((v + (q[i] - v) * k) * 255).toString(16).padStart(2, '0')).join('')}`; };
 const WHITE = '#f6f7fa', DARK = '#171b28';
 const make = (shirt: string, a: string, b: string, pattern: number, shorts = shirt): Kit => {
   const num = on(shirt, a, b); let pat = [a, b, mix(shirt, lum(shirt) > 0.5 ? '#000000' : '#ffffff', 0.22)].find((c) => colorGap(c, shirt) > 0.22)!;

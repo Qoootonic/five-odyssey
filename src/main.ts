@@ -8,6 +8,7 @@ import { ACTIONS, Input, keyName, padName, type Action } from './input/input.ts'
 import { Touch } from './input/touch.ts';
 import { NetGame } from './net/game.ts';
 import { DIRECT_GAP, RELAY_GAP } from './net/link.ts';
+import { emblemSvg } from './ui/emblem.ts';
 import { courtOf, loadLogos, HALL_NAME, WOOD_NAME } from './render/arena.ts';
 import { loadBody } from './render/body.ts';
 import { QualityCtl } from './render/quality.ts';
@@ -22,7 +23,6 @@ import { DT, Match, overall, stat, teamPower } from './sim/match.ts';
 import { emptyPad, type Pad } from './sim/pad.ts';
 import type { RuleId } from './sim/rules.ts';
 import type { Box, League, TeamData, TeamId } from './sim/types.ts';
-import { lum } from './ui/color.ts';
 import { ClubUI } from './ui/club.ts';
 import { Digest } from './render/digest.ts';
 import { bracketView, leaderView, schedule, standings } from './ui/comp.ts';
@@ -72,7 +72,7 @@ function title() {
 }
 const BARS: [string, (t: TeamData) => number][] = [['攻撃', (t) => mean(t, (p) => (stat(p, 'ins') + stat(p, 'mid') + stat(p, 'pas')) / 3)], ['3点', (t) => mean(t, (p) => stat(p, 'tri'))], ['守備', (t) => mean(t, (p) => (stat(p, 'def') + stat(p, 'stl') + stat(p, 'blk')) / 3)], ['リバウンド', (t) => mean(t, (p) => stat(p, 'reb'))], ['速さ', (t) => mean(t, (p) => stat(p, 'spd'))]];
 const mean = (t: TeamData, f: (p: TeamData['players'][0]) => number) => t.players.slice(0, 8).reduce((s, p) => s + f(p), 0) / 8;
-const crest = (t: TeamData) => { if (t.logo) return `<img class="crest" src="${esc(t.logo)}" alt="">`; const d = lum(t.c1) > 0.6 ? '#141a2c' : '#fff'; return `<svg class="crest" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="${t.c1}" stroke="${t.c2}" stroke-width="7"/><path d="M50 4v92M4 50h92M18 16q24 34 0 68M82 16q-24 34 0 68" fill="none" stroke="${d}" stroke-width="2.500" opacity=".22"/><text x="50" y="61" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-style="italic" font-weight="900" font-size="31" fill="${d}" stroke="${t.c1}" stroke-width="5" paint-order="stroke">${t.code}</text></svg>`; };
+const crest = (t: TeamData) => (t.logo ? `<img class="crest" src="${esc(t.logo)}" alt="">` : emblemSvg(t));
 const leagueName = (t: TeamData) => (t.league === 'NBA' ? `NBA ${t.conf}` : `${LEAGUES.find((l) => l[0] === t.league)![1]}${t.conf ? ` ${t.conf}` : ''}`);
 /** 準備画面のチームの札とユニフォーム。押せないときは change・kitId を空にする */
 const card = (side: 'me' | 'you', who: string, t: TeamData, kit: 0 | 1, change: string, kitId: string) => { const at = (id: string) => (id ? `data-nav="${id}"` : 'disabled'); return `<div class="tside s-${side}" style="--c:${t.c1}"><button class="tcard" ${at(change)}><small>${who}　${esc(leagueName(t))}</small><span class="in">${crest(t)}<span class="bars">${BARS.map(([n, f]) => `<span>${n}<i style="--v:${Math.max(6, (f(t) - 35) * 1.75)}%"></i></span>`).join('')}</span></span><strong>${esc(t.name)}</strong><em>総合 ${teamPower(t.players)}</em></button><button class="kitb" ${at(kitId)}>${kitSvg(kitsFor(t)[kit], t.players[0].no)}<span>${kit ? '2nd' : '1st'}</span></button></div>`; };
@@ -181,7 +181,7 @@ function ownData(back: () => void, note = '') {
   h.del = () => ask('自分用データを消しますか？', 'この端末から消します。元のファイルを読み込めば、また使えます。', '消す', async () => { if (!(await storeOwn(null))) { ownData(back, '消せませんでした。'); return; } await useOwn(null); redo('消しました。'); }, () => ownData(back));
   const c = own && countOwn(own), off = busy ? 'disabled' : '';
   ui.show(`<section class="screen over"><h2>名前とエンブレム</h2><div class="panel conf ownp">${c ? choice(h, 'real', '表示', settings.real ? 'y' : 'n', [['n', '似た名前'], ['y', '本物の名前']], (v) => { if (busy) return; settings.real = v === 'y'; saveSettings(); void useOwn(own).then(() => redo()); }) : ''}
-    <p>${c ? `自分用データ：${c.teams}チーム、選手${c.players}人、NBAのエンブレム${c.logos}個` : '自分用データを読み込むと、本物の名前とNBAのエンブレムに切り替えられます。'}</p><p>データはこの端末の中だけに保存し、どこにも送りません。オンライン対戦では、いつも似た名前だけを使います。</p>${busy ? '<p>試合中は変えられません。</p>' : ''}<p data-own>${esc(note)}</p>
+    <p>${c ? `自分用データ：${c.teams}チーム、選手${c.players}人、NBAのエンブレム${c.logos}個` : '自分用データを読み込むと、本物の名前とNBAのエンブレムに切り替えられます。'}</p><p>データはこの端末の中だけに保存し、どこにも送りません。オンライン対戦では、いつも似た名前と、このゲームのエンブレムだけを使います。</p>${busy ? '<p>試合中は変えられません。</p>' : ''}<p data-own>${esc(note)}</p>
     <div class="row">${btn('load', c ? '新しいデータを読み込む' : '自分用データを読み込む', '', off)}${c ? btn('del', 'データを消す', '', off) : ''}</div></div>${btn('back', 'もどる', 'primary')}</section>`, h, back, document.querySelector('.ownp') ? undefined : 'back');
 }
 function sounds(back: () => void) {

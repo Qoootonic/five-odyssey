@@ -2,15 +2,17 @@ import * as THREE from 'three';
 import { RIM_R, RIM_Y, RULES, type RuleId } from '../sim/rules.ts';
 import type { TeamData } from '../sim/types.ts';
 import { lum } from '../ui/color.ts';
+import { drawEmblem } from '../ui/emblem.ts';
+import { mix } from '../ui/kit.ts';
 
 /**
  * コートと会場。床の木、塗り、中央の絵柄、客席の大きさは、ホームチームごとに決まる。
- * 本物のコートの図柄は使わず、チームの色と略称から作る
+ * 本物のコートの図柄は使わず、チームの色と、このゲームのエンブレムから作る
  */
 export type Wood = 'maple' | 'oak' | 'parquet' | 'walnut' | 'two' | 'ash';
 export type Art = 'ring' | 'rays' | 'wave' | 'stripe' | 'peaks' | 'star';
 export type Hall = 'theater' | 'bowl' | 'arena' | 'hall' | 'gym';
-export interface Court { wood: Wood; art: Art; hall: Hall; key: 'fill' | 'edge' | 'dark'; c1: string; c2: string; code: string; name: string; /** 柄の乱数のもと */ seed: string; logo?: HTMLImageElement }
+export interface Court { wood: Wood; art: Art; hall: Hall; key: 'fill' | 'edge' | 'dark'; c1: string; c2: string; code: string; name: string; /** 柄の乱数のもと */ seed: string; logo?: HTMLImageElement; team: TeamData }
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0; return (h ^ (h >>> 13)) >>> 0; };
 const WOODS: Wood[] = ['maple', 'oak', 'parquet', 'walnut', 'two', 'ash'], ARTS: Art[] = ['ring', 'rays', 'wave', 'stripe', 'peaks', 'star'];
 export const WOOD_NAME: Record<Wood, string> = { maple: '明るいメープル', oak: 'あめ色のオーク', parquet: '寄木', walnut: '濃いウォルナット', two: '2色張り', ash: '灰色がかったアッシュ' };
@@ -21,7 +23,7 @@ export const loadLogos = (l: TeamData[]) => Promise.all(l.map((t) => t.logo && !
 export function courtOf(t: TeamData): Court {
   const h = Math.abs(hash(t.id)), n = Math.abs(hash(`${t.id}:x`));
   const hall: Hall = t.league === 'NBA' ? (n % 2 ? 'theater' : 'bowl') : t.league === 'PREMIER' ? (n % 3 ? 'arena' : 'theater') : t.league === 'ONE' ? (n % 3 ? 'hall' : 'arena') : n % 4 ? 'gym' : 'hall';
-  return { wood: WOODS[h % WOODS.length], art: ARTS[(h >>> 4) % ARTS.length], key: (['fill', 'fill', 'edge', 'dark'] as const)[n % 4], hall, c1: t.c1, c2: t.c2, code: t.code, name: t.short, seed: t.key ?? t.code, logo: t.logo ? logos.get(t.logo) : undefined };
+  return { wood: WOODS[h % WOODS.length], art: ARTS[(h >>> 4) % ARTS.length], key: (['fill', 'fill', 'edge', 'dark'] as const)[n % 4], hall, c1: t.c1, c2: t.c2, code: t.code, name: t.short, seed: t.key ?? t.code, logo: t.logo ? logos.get(t.logo) : undefined, team: t };
 }
 const PX = 72; // 1mあたりの画素
 const TONE: Record<Wood, [string, string, string]> = { // 基本の色、木目の濃淡
@@ -66,8 +68,8 @@ function floorTex(c: Court, rules: RuleId, W: number, H: number, aniso: number) 
   g.strokeStyle = c.c2 === dark ? c.c1 : c.c2; g.lineWidth = 0.14; g.beginPath(); g.arc(0, 0, cr * 0.84, 0, 7); g.stroke();
   if (c.logo) { // エンブレムは、どんな色でも見えるように白い丸の上に置く
     g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, cr * 0.84, 0, 7); g.fill(); g.stroke(); const w = c.logo.naturalWidth || 1, h = c.logo.naturalHeight || 1, k = (cr * 1.36) / Math.max(w, h); g.drawImage(c.logo, (-w * k) / 2, (-h * k) / 2, w * k, h * k);
-  }
-  g.fillStyle = lum(dark) > 0.55 ? '#1b2030' : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.save(); g.scale(0.02, 0.02); g.font = 'italic 900 66px "Arial Black",Impact,sans-serif'; if (!c.logo) g.fillText(c.code, 0, 4, cr * 2 * 50 * 0.72); g.restore();
+  } else { g.fillStyle = mix(c.c1, '#ffffff', 0.82); g.beginPath(); g.arc(0, 0, cr * 0.84, 0, 7); g.fill(); g.stroke(); drawEmblem(g, c.team, cr * 1.42); }
+  g.fillStyle = lum(dark) > 0.55 ? '#1b2030' : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   // 線
   g.strokeStyle = c.wood === 'ash' && c.key === 'edge' ? '#1c2233' : line; g.lineWidth = 0.055; g.beginPath(); g.moveTo(0, -R.hw); g.lineTo(0, R.hw); g.stroke(); g.beginPath(); g.arc(0, 0, cr, 0, 7); g.stroke();
   for (const sx of [-1, 1]) {
