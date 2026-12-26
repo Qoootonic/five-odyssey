@@ -110,7 +110,7 @@ export class PlayersView {
       if (own && p) {
         const both = !b.dribble && !(p.st === 'layup' && p.t / p.dur > 0.35) && p.st !== 'dunk', shot = p.st === 'jumper' || p.st === 'ftshot';
         if (b.dribble && j === main) { ik = true; hd.copy(ball); hd.y = Math.max(ball.y + 0.13, 0.62 * S); }
-        else if (!b.dribble && (both || j === main)) { ik = true; hd.copy(ball); if ((shot || p.st === 'layup' || p.st === 'dunk') && j === main) { hd.x -= cf * 0.08; hd.z -= sf * 0.08; hd.y -= 0.08; } else { hd.x += sf * s * 0.13; hd.z -= cf * s * 0.13; } }
+        else if (!b.dribble && (both || j === main)) { ik = true; hd.copy(ball); if ((shot || p.st === 'layup' || p.st === 'dunk') && j === main) { /* ダンクは、下から支えた手をボールの後ろへ回す */ const k = p.st === 'dunk' ? clamp((p.t / p.dur - 0.3) / 0.35, 0, 1) : 0, bk = 0.08 + 0.035 * k; hd.x -= cf * bk; hd.z -= sf * bk; hd.y -= 0.08 * (1 - k); } else { hd.x += sf * s * 0.13; hd.z -= cf * s * 0.13; } }
       } else if (p?.st === 'hang') { ik = true; hd.set(m.rimX(p.team) - m.dir[p.team] * 0.24, 3.08, z * 0.5 - cf * s * 0.13); }
       const raise = ik ? clamp((hd.y - (W[2].elements[13] + 0.05)) * 0.9, 0, 0.5) : clamp((Math.max(o.arm[j], o.abd[j]) - 0.9) * 0.24, 0, 0.5); node(c, W[2], rel(2, c), 0, 0, s * raise);
       const so = rel(c, up); node(up, W[c], so, -o.arm[j], 0, s * (o.abd[j] - raise));

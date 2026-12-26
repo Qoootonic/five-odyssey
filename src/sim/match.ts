@@ -21,6 +21,8 @@ const LEVEL = 76;
 /** 人の操作に対する手加減。steal=人のスティールとパスカット、fin=人のシュート、ai=コンピュータのシュート */
 const EASE = { easy: { steal: 1, fin: 1, ai: 0.88 }, normal: { steal: 0.6, fin: 0.9, ai: 1.06 }, hard: { steal: 0.42, fin: 0.86, ai: 1.12 } };
 const emptyBox = (): Box => ({ min: 0, pts: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, or: 0, dr: 0, ast: 0, stl: 0, blk: 0, to: 0, pf: 0, pm: 0 });
+/** 腕を伸ばしたとき、足の裏から手のひらまでの高さ。画面の選手の腕の長さに合わせてあり、ダンクのボールはここに置く */
+const palm = (p: Player) => p.info.cm * 0.0108;
 export const SHOOT = ['jumper', 'layup', 'dunk', 'ftshot'];
 const BUSY = [...SHOOT, 'block', 'pass', 'steal', 'fake', 'stagger', 'fall', 'hang'];
 
@@ -510,14 +512,14 @@ export class Match {
         if (p.t >= p.dur) this.set(p, 'run'); break;
       }
       case 'layup': case 'dunk': {
-        const u = clamp(p.t / p.dur, 0, 1), dunk = p.st === 'dunk', at = dunk ? 0.86 : 0.62, h = dunk ? Math.max(0.35, 3.12 - this.reach(p)) : 0.5, k = Math.min(1, u / 0.86);
+        const u = clamp(p.t / p.dur, 0, 1), dunk = p.st === 'dunk', at = dunk ? 0.86 : 0.62, h = dunk ? 3.18 - palm(p) : 0.5, k = Math.min(1, u / 0.86);
         const x = p.ax + (p.bx - p.ax) * k, z = p.az + (p.bz - p.az) * k; p.vx = (x - p.x) / DT; p.vz = (z - p.z) / DT; p.x = x; p.z = z;
         p.y = u < 0.2 ? 0 : dunk ? h * sin((Math.PI / 2) * Math.min(1, (u - 0.2) / 0.62)) : h * sin((Math.PI * (u - 0.2)) / 0.8); p.vy = 0;
         if (!p.aim && own && u >= at) { this.release(p, dunk ? 'dunk' : 'layup', 1, false); if (this.ball.st === 'shot' && dunk) { this.set(p, 'hang', 0.42); break; } }
         if (u >= 1) { p.vx *= 0.4; p.vz *= 0.4; this.set(p, 'run'); }
         this.edge(p); return;
       }
-      case 'hang': p.vx = p.vz = 0; p.y = p.t < p.dur * 0.7 ? p.y : p.y; if (p.t >= p.dur) { p.vy = -0.5; this.set(p, 'run'); } p.vy = p.t < p.dur ? 0 : p.vy; if (p.t < p.dur) return; break;
+      case 'hang': p.vx = p.vz = 0; p.y += (3.08 - palm(p) - p.y) * 0.12; if (p.t >= p.dur) { p.vy = -0.5; this.set(p, 'run'); } p.vy = p.t < p.dur ? 0 : p.vy; if (p.t < p.dur) return; break;
       case 'ftshot': wx = wz = 0; if (p.t >= p.dur) this.set(p, 'run'); break;
       case 'block': wx *= 0.35; wz *= 0.35; if (p.t >= p.dur && p.y <= 0) this.set(p, 'run'); break;
       case 'pass': case 'steal': case 'fake': top *= 0.45; if (p.t >= p.dur) this.set(p, 'run'); break;
@@ -584,7 +586,7 @@ export class Match {
     const b = this.ball, h = this.reach(p) / 2.6, f = p.face, cx = cos(f), cz = sin(f), sx = -cz * p.side, sz = cx * p.side; let fw = 0.36, sd = 0, y = 1.18 * h;
     if (p.st === 'jumper' || p.st === 'ftshot') { const u = clamp(p.t / 0.3, 0, 1); fw = 0.36 - 0.12 * u; y = (1.2 + 0.95 * u) * h; sd = 0.1 * u; }
     else if (p.st === 'layup') { const u = clamp(p.t / p.dur / 0.6, 0, 1); fw = 0.4; y = (1.15 + 1.25 * u * u) * h; sd = 0.16; }
-    else if (p.st === 'dunk') { const u = clamp(p.t / p.dur / 0.85, 0, 1); fw = 0.1 + 0.32 * u; y = (1.1 + 1.65 * Math.min(1, u * 1.5)) * h; sd = 0.1; }
+    else if (p.st === 'dunk') { const u = clamp(p.t / p.dur / 0.85, 0, 1); const k = Math.min(1, u * 1.5); fw = 0.2 + 0.14 * u; y = 1.1 * h * (1 - k) + palm(p) * k; sd = 0.1; }
     else if (p.st === 'fake') { const u = sin(Math.PI * clamp(p.t / p.dur, 0, 1)); y = (1.18 + 0.75 * u) * h; fw = 0.32; }
     else if (this.phase === 'inbound') { y = 1.75 * h; }
     else if (b.dribble) {
