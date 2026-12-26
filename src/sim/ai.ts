@@ -75,7 +75,11 @@ function danger(m: Match, a: Player, q: Player) {
   for (const e of m.p) if (e.team !== a.team) { const u = ((e.x - a.x) * dx + (e.z - a.z) * dz) / l2; if (u < 0.1 || u > 0.93) continue; const d = hyp(a.x + dx * u - e.x, a.z + dz * u - e.z); if (d < 1) r += (1 - d) * 1.3; }
   return r;
 }
-const worth = (m: Match, p: Player) => { const d = m.rimD(p, p.team), kind = d < 3.4 ? 'layup' : 'jumper'; return m.chance(p, kind, Math.min(1, m.contest(p) + clamp((2.6 - open(m, p)) / 2, 0, 1) * 0.35)) * (m.isThree(p.x, p.z, p.team) ? 2.75 : 2); };
+const worth = (m: Match, p: Player) => { const d = m.rimD(p, p.team), kind = d < 3.4 ? 'layup' : 'jumper'; return m.chance(p, kind, Math.min(1, m.contest(p) + clamp((2.6 - open(m, p)) / 2, 0, 1) * 0.35)) * (m.isThree(p.x, p.z, p.team) ? 2.62 + 0.18 * calm(m) : 2) * load(m, p); };
+/** 1人に集まりすぎたら、ほかの選手にも回す。守りが集まるのと同じ働き */
+function load(m: Match, p: Player) { const l = m.box[p.team], n = l.reduce((s, b) => s + b.fga, 0); return n < 10 ? 1 : 1 - clamp((l[p.who].fga / n - 0.2) * 1.6, 0, 0.3); }
+/** 1クォーターが長い試合ほど、じっくり攻める（0=3分以下 〜 1=本物と同じ長さ） */
+const calm = (m: Match) => clamp((m.o.minutes - 3) / (m.o.rules === 'NBA' ? 9 : 7), 0, 1);
 /** ボールを持ったAI */
 function handler(m: Match, p: Player) {
   const t = p.team, d = m.dir[t], rx = m.rimX(t), b = m.ball, D = m.rimD(p, t), e = m.nearest(p.x, p.z, opp(t)), gap = e ? hyp(e.x - p.x, e.z - p.z) : 9;
@@ -93,15 +97,15 @@ function handler(m: Match, p: Player) {
   if (b.used && !b.dribble && p.think > 0.1) p.think = 0.1;
   if (p.think > 0) return;
   p.think = 0.3 + m.rng.next() * 0.35;
-  const me = worth(m, p), k = clamp((left - 2) / 17, 0, 1), need = 0.68 + 0.6 * k - (left < 4 ? 0.35 : 0);
+  const me = worth(m, p), k = clamp((left - 2) / 17, 0, 1), early = calm(m) * clamp((left - 9) / 6, 0, 1), need = 0.68 + 0.6 * k + early * 0.38 - (left < 4 ? 0.35 : 0);
   let best: Player | null = null, bv = 0;
-  for (const q of m.p) if (q.team === t && q !== p && hyp(q.x - p.x, q.z - p.z) < 13 && !(m.front && q.x * d < 0.4)) { const v = worth(m, q) * (0.94 + Math.min(0.12, open(m, q) * 0.03)) - danger(m, p, q) * 0.7 - (hyp(q.x - p.x, q.z - p.z) > 9 ? 0.15 : 0); if (v > bv) { bv = v; best = q; } }
+  for (const q of m.p) if (q.team === t && q !== p && hyp(q.x - p.x, q.z - p.z) < 13 && !(m.front && q.x * d < 0.4)) { const v = worth(m, q) * (0.94 + Math.min(0.12, open(m, q) * 0.03)) + (q.id % 5 > 2 && m.rimD(q, t) < 3.4 ? 0.16 : 0) - danger(m, p, q) * 0.7 - (hyp(q.x - p.x, q.z - p.z) > 9 ? 0.15 : 0); if (v > bv) { bv = v; best = q; } }
   if (me > need && me >= bv - 0.08 && D < m.R.arc + 1.6) { m.shoot(p); return; }
   if (best && bv > me + 0.16 && (bv > need - 0.05 || m.rng.next() < 0.1 || (b.used && !b.dribble)) && left > 1.2) { m.pass(p, best, danger(m, p, best) > 0.35 && hyp(best.x - p.x, best.z - p.z) > 5); return; }
   if (b.used && !b.dribble) { if (best && m.rng.next() < 0.6) m.pass(p, best, danger(m, p, best) > 0.3); else if (m.t5 > 2 || left < 3) m.shoot(p); return; }
   if (p.drive <= 0) {
-    const will = 0.36 + (m.rt(p, 'hnd') + m.rt(p, 'ins') - 120) * 0.004 + (gap > 1.8 ? 0.12 : 0) + (left < 9 ? 0.2 : 0);
-    if (m.rng.next() < will && D < 11) { p.drive = 1.6; p.side = m.rng.next() < 0.5 ? 1 : -1; return; }
+    const will = 0.3 + (m.rt(p, 'hnd') + m.rt(p, 'ins') - 120) * 0.004 + (gap > 1.8 ? 0.12 : 0) + (left < 9 ? 0.2 : 0);
+    if (m.rng.next() < will * (1 - early * 0.85) && D < 11) { p.drive = 1.6; p.side = m.rng.next() < 0.5 ? 1 : -1; return; }
     if (m.rng.next() < 0.08 && m.screen[t] < 0 && p.id % 5 !== 4) { const q = m.team(t)[4]; if (q) { m.screen[t] = q.id; q.cut = 0; } }
     const [x, z] = p.id % 5 >= 3 ? [p.x + (rx - p.x) * 0.12, p.z + (p.z > 0 ? 0.5 : -0.5)] : spot(m, p); go(p, x + (m.rng.next() - 0.5) * 1.5, z + (m.rng.next() - 0.5) * 3);
     if (best && m.rng.next() < 0.1) m.pass(p, best, false);
@@ -139,15 +143,15 @@ function defend(m: Match, p: Player, o: Player | null) {
 /** こぼれ球とリバウンド */
 function chase(m: Match) {
   const b = m.ball; let x = b.x, z = b.z, T = 0;
-  if (b.st === 'shot') { const s = b.shot!; if (b.dur - b.t > 0.9) { for (const p of m.p) { if (p.team === s.team) { const [a, c] = spot(m, p); go(p, a, c); } else { const [a, c] = guardSpot(m, p); go(p, a, c); } } } x = s.tx - m.dir[s.team] * 1.5; z = s.tz * 3; T = b.dur - b.t + 0.6; }
+  if (b.st === 'shot') { const s = b.shot!; if (b.dur - b.t > 0.9) { for (const p of m.p) { if (p.team === s.team) { const [a, c] = spot(m, p); go(p, a, c); } else { const [a, c] = guardSpot(m, p), k = p.id % 5 < 3 ? 0.35 : 0; go(p, a + (m.rimX(s.team) - a) * k, c * (1 - k)); } } } x = s.tx - m.dir[s.team] * 1.5; z = s.tz * 3; T = b.dur - b.t + 0.6; }
   else { let y = b.y, vy = b.vy; const h = 2.3; for (T = 0; T < 1.6 && !(vy < 0 && y < h); T += 0.04) { vy -= 9.8 * 0.04; y += vy * 0.04; } x = b.x + b.vx * Math.min(T, 1.2); z = b.z + b.vz * Math.min(T, 1.2); if (b.y < 1.4) { x = b.x + b.vx * 0.25; z = b.z + b.vz * 0.25; } }
   for (const t of [0, 1] as TeamId[]) {
-    const l = m.team(t).sort((p, q) => hyp(p.x - x, p.z - z) - m.rt(p, 'reb') * 0.012 - hyp(q.x - x, q.z - z) + m.rt(q, 'reb') * 0.012), def = b.shot ? b.shot.team !== t : b.reb >= 0 ? b.reb !== t : m.poss !== t || !m.ctl;
+    const far = (p: Player) => hyp(p.x - x, p.z - z) - m.rt(p, 'reb') * 0.006 - (b.reb >= 0 ? (m.luck[p.id] ?? 0) * 1.6 : 0), l = m.team(t).sort((p, q) => far(p) - far(q)), def = b.shot ? b.shot.team !== t : b.reb >= 0 ? b.reb !== t : m.poss !== t || !m.ctl;
     l.forEach((p, i) => {
-      const crash = i < (def ? 4 : 2) || b.y < 1.2 && i < 2;
+      const crash = (def ? i < 4 : i < 1 && (b.reb < 0 || (m.luck[p.id] ?? 1) > 0.9)) || b.y < 1.2 && i < 2;
       if (crash) {
         const a = atan2(p.z - z, p.x - x), r = i ? 0.55 : 0; go(p, x + cos(a) * r, z + sin(a) * r, true);
-        if (b.st === 'loose' && b.reb >= 0 && !m.isUser(p) && p.st === 'run' && b.vy < 0 && b.y > 2.3 && b.y < 3.5 && hyp(b.x - p.x, b.z - p.z) < 1.1) m.jump(p);
+        if (b.st === 'loose' && b.reb >= 0 && !m.isUser(p) && p.st === 'run' && i < (def ? 2 : 1) && (m.luck[p.id] ?? 1) > 1.3 && b.vy < 0 && b.y > 2.3 && b.y < 3.5 && hyp(b.x - p.x, b.z - p.z) < 1.1) m.jump(p);
       } else if (def) { const [a, c] = guardSpot(m, p); go(p, a, c); } else go(p, m.rimX(t) - m.dir[t] * (8 + i), (i - 3) * 3);
     });
     if (m.human(t) && b.st === 'loose' && m.phase === 'live') { const c = m.p[m.ctrl[t]]; if (l[0] !== c && (!c || hyp(c.x - x, c.z - z) > hyp(l[0].x - x, l[0].z - z) + 1.6)) m.ctrl[t] = l[0].id; }

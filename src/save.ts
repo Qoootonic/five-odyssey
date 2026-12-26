@@ -33,3 +33,25 @@ export function loadMid(c: Comp, roster: TeamData[] = TEAMS, k: Slot = c.kind): 
   const x = read(MID(k)) as { mark?: string; data?: string } | null, n = nextGame(c); if (!x || !n || x.mark !== mark(c) || typeof x.data !== 'string') return null;
   const m = unpackMatch(x.data, roster), ids = m?.o.teams.map((t) => t.id); return m && ids && ids[0] === c.me && ids.includes(n.home) && ids.includes(n.away) ? m : null;
 }
+
+// ───────── 控え
+const SLOTS: Slot[] = ['cup', 'league', 'club'], SIGN = 'five-odyssey-save';
+/** 控えのファイルの中身。本物の名前とエンブレムは入らない。記録が1つもなければ null */
+export function packSaves(): string | null {
+  const s: Record<string, unknown> = {}; for (const k of SLOTS) { const v = k === 'club' ? loadClub() : loadComp(k); if (v) s[k] = { v, mid: read(MID(k)) }; }
+  return Object.keys(s).length ? JSON.stringify({ kind: SIGN, v: 1, at: new Date().toISOString().slice(0, 10), s }) : null;
+}
+export interface Backup { at: string; list: { k: Slot; v: Comp | Club; mid: unknown }[] }
+/** 控えを読む。形が違うものは入れない */
+export function readSaves(text: string): Backup | null {
+  try {
+    const d = JSON.parse(text.replace(/^\uFEFF/, '')); if (d?.kind !== SIGN || d.v !== 1) return null;
+    const list = SLOTS.flatMap((k) => { const x = d.s?.[k], v = x && (k === 'club' ? checkClub(x.v) : checkComp(x.v, k)); return v ? [{ k, v, mid: x.mid ?? null }] : []; }); return list.length ? { at: String(d.at ?? '').slice(0, 10), list } : null;
+  } catch { return null; }
+}
+/** 控えの記録に入れ替える。控えにないものは、そのまま残す。途中で書けなくなったら元に戻す */
+export function putSaves(b: Backup): boolean {
+  const old = b.list.flatMap(({ k }) => [KEY(k), MID(k)]).map((k) => { try { return [k, localStorage.getItem(k)] as const; } catch { return [k, null] as const; } });
+  try { for (const { k, v, mid } of b.list) { localStorage.setItem(KEY(k), JSON.stringify(v)); if (mid) localStorage.setItem(MID(k), JSON.stringify(mid)); else localStorage.removeItem(MID(k)); } return true; }
+  catch { try { for (const [k] of old) localStorage.removeItem(k); for (const [k, v] of old) if (v !== null) localStorage.setItem(k, v); } catch { /* 戻せるだけ戻す */ } return false; }
+}

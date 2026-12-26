@@ -115,7 +115,7 @@ function end(c: Comp, id: string) { c.phase = 'done'; c.champion = id; c.mvp = O
 
 // ───────── ほかの試合（コンピュータ同士の試合を測った、強さの差と得点の関係から作る）
 function auto(c: Comp, h: string, a: string, rng: Rng): Game {
-  const k = c.min, pace = 14.2 * k + clamp(rng.gauss(), -2, 2) * 3.9 * k ** 0.7, d = (pow(h) - pow(a)) * 0.52 * k + 0.5 * k ** 0.65 + clamp(rng.gauss(), -2, 2) * 6.4 * k ** 0.65; let ot = 0;
+  const k = c.min, long = clamp((k - 3) / 9, 0, 1), pace = (12.8 - 3.7 * long) * k + clamp(rng.gauss(), -2, 2) * 3.5 * k ** 0.45, d = (pow(h) - pow(a)) * 0.47 * k * (1 - 0.5 * long) + 0.5 * k ** 0.5 + clamp(rng.gauss(), -2, 2) * 6.8 * k ** 0.5 * (1 - 0.25 * long); let ot = 0;
   let s: [number, number] = [Math.max(Math.round(5 * k), Math.round(pace + d / 2)), Math.max(Math.round(5 * k), Math.round(pace - d / 2))];
   while (s[0] === s[1]) { ot++; const p = () => Math.max(0, Math.round(5 * Math.max(1, k * 0.42) + rng.gauss() * 3)); s = [s[0] + p(), s[1] + p()]; }
   tally(c, h, s[0], rng); tally(c, a, s[1], rng); return { s, ot };
@@ -126,8 +126,8 @@ function tally(c: Comp, id: string, pts: number, rng: Rng) {
   const pick = (w: number[]) => { let r = rng.next() * w.reduce((x, y) => x + y, 0); for (let i = 0; i < w.length; i++) if ((r -= w[i]) <= 0) return i; return w.length - 1; }, form = l.map(() => 0.75 + rng.next() * 0.5);
   const score = l.map((p, i) => use(i) * form[i] * Math.exp((stat(p, 'ins') + stat(p, 'mid') + stat(p, 'tri') * 0.6) / 32)), W = (k: 'reb' | 'pas' | 'stl' | 'blk', e: number) => l.map((p, i) => use(i) * Math.exp(stat(p, k) / e));
   for (let left = pts; left > 0;) { const i = pick(score), three = left >= 3 && rng.next() < 0.36 * clamp((stat(l[i], 'tri') - 45) / 35, 0, 1.3), v = left === 1 || rng.next() < 0.14 ? 1 : three ? 3 : 2; B[i][1] += v; if (v === 3) B[i][6]++; left -= v; }
-  const deal = (at: number, m: number, w: number[]) => { const N = Math.max(0, Math.round(m * c.min / 12 * (0.85 + rng.next() * 0.3))); for (let i = 0; i < N; i++) B[pick(w)][at]++; };
-  deal(2, 44, W('reb', 14)); deal(3, 26, W('pas', 11)); deal(4, 8, W('stl', 14)); deal(5, 5, W('blk', 11));
+  const deal = (at: number, m: number, w: number[]) => { const N = Math.max(0, Math.round(m * c.min / 12 * (1.3 - 0.3 * clamp((c.min - 3) / 9, 0, 1)) * (0.85 + rng.next() * 0.3))); for (let i = 0; i < N; i++) B[pick(w)][at]++; };
+  deal(2, 42, W('reb', 19)); deal(3, 24, W('pas', 11)); deal(4, 11, W('stl', 14)); deal(5, 8, W('blk', 13));
   l.forEach((p, i) => plus(c, id, p.key ?? p.name, B[i]));
 }
 const eff = (b: number[]) => b[1] + b[2] * 1.1 + b[3] * 1.4 + (b[4] + b[5]) * 2;

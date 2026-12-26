@@ -17,7 +17,7 @@ import { DEFAULT_POS, saveSettings, settings, type SkillId } from './settings.ts
 import { alive, day, finish, inPool, newComp, nextGame, POOLS, report, result, skip, type Best, type Comp, type CompKind, type PoolId } from './modes/comp.ts';
 import { reportGame, type Club } from './modes/club.ts';
 import { Drill, DRILLS, type Act, type DrillDef } from './modes/drill.ts';
-import { dropComp, dropMid, loadComp, loadMid, saveClub, saveComp, saveMid } from './save.ts';
+import { dropComp, dropMid, loadComp, loadMid, packSaves, putSaves, readSaves, saveClub, saveComp, saveMid } from './save.ts';
 import { DT, Match, overall, stat, teamPower } from './sim/match.ts';
 import { emptyPad, type Pad } from './sim/pad.ts';
 import type { RuleId } from './sim/rules.ts';
@@ -26,7 +26,7 @@ import { lum } from './ui/color.ts';
 import { ClubUI } from './ui/club.ts';
 import { Digest } from './render/digest.ts';
 import { bracketView, leaderView, schedule, standings } from './ui/comp.ts';
-import { esc, Nav, pickFile, readText } from './ui/dom.ts';
+import { esc, giveFile, Nav, pickFile, readText } from './ui/dom.ts';
 import { clockText, qName } from './sim/clock.ts';
 import { Hud } from './ui/hud.ts';
 import { autoKits, clash, kitsFor, kitSvg } from './ui/kit.ts';
@@ -150,10 +150,22 @@ function how(back: () => void) {
     <h3>そのほか</h3><p>選手の大きさは、試合中でも${t ? '右上の ＋ と －' : '<kbd>＋</kbd><kbd>－</kbd>キー'}か一時停止の画面で変えられます。疲れた選手は、ボールが止まったときに自動で交代します。</p></div>${btn('back', 'もどる', 'primary')}</section>`, { back }, back);
 }
 function config(back: () => void) {
-  const h: Record<string, () => void> = { back, keys: () => keys(() => config(back)), edit: () => editPad(() => config(back)), sound: () => sounds(() => config(back)), own: () => ownData(() => config(back)) }, redo = () => { saveSettings(); config(back); }; Object.assign(h, zoomH(() => config(back)));
+  const h: Record<string, () => void> = { back, keys: () => keys(() => config(back)), edit: () => editPad(() => config(back)), sound: () => sounds(() => config(back)), own: () => ownData(() => config(back)), bk: () => backup(() => config(back)) }, redo = () => { saveSettings(); config(back); }; Object.assign(h, zoomH(() => config(back)));
   ui.show(`<section class="screen over"><h2>設定</h2><div class="panel conf">${choice(h, 'q', '画質', settings.quality, [['auto', '自動'], ['low', '軽い'], ['mid', '標準'], ['high', 'きれい']], (v) => { settings.quality = v; quality.apply(); redo(); })}${zoomRow()}
     ${choice(h, 'rep', 'リプレイ', settings.replay ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.replay = v === 'y'; redo(); })}${choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); })}${choice(h, 'dash', 'スマホのダッシュ', settings.dash, [['flick', 'はじく'], ['always', 'いつも'], ['far', '大きく倒す']], (v) => { settings.dash = v; redo(); })}
-    <div class="row">${btn('sound', '音の設定')}${btn('edit', 'ボタンの大きさ・位置・濃さ', '', settings.touch === 'pad' ? '' : 'disabled')}${btn('keys', 'キーとパッドの割り当て')}${btn('own', '名前とエンブレム')}</div></div>${btn('back', 'もどる', 'primary')}</section>`, h, back, document.querySelector('.conf') ? undefined : 'back');
+    <div class="row">${btn('sound', '音の設定')}${btn('edit', 'ボタンの大きさ・位置・濃さ', '', settings.touch === 'pad' ? '' : 'disabled')}${btn('keys', 'キーとパッドの割り当て')}${btn('own', '名前とエンブレム')}${btn('bk', '記録の控え')}</div></div>${btn('back', 'もどる', 'primary')}</section>`, h, back, document.querySelector('.conf') ? undefined : 'back');
+}
+/** 経営と大会の記録を、ファイルに書き出したり戻したりする */
+function backup(back: () => void, note = '') {
+  const NAME = { cup: 'トーナメント', league: 'リーグ戦', club: '経営' }, h: Record<string, () => void> = { back }, redo = (s = '') => backup(back, s), data = packSaves(), d = new Date(), day = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  h.out = () => { if (data) void giveFile(`five-odyssey-save-${day}.json`, data).then((r) => redo(r === 'ok' ? '控えのファイルを渡しました。なくさない所に置いてください。' : 'やめました。')); };
+  h.in = () => pickFile(async (f) => {
+    const say = (t: string) => { const e = document.querySelector('[data-bk]'); if (e) e.textContent = t; }; if (f.size > 20e6) { say('このファイルは大きすぎます。'); return; }
+    let b: ReturnType<typeof readSaves> = null; try { b = readSaves(await within(readText(f), 20000)); } catch { say('ファイルを開けませんでした。'); return; } if (!b) { say('控えのファイルではないか、途中で切れています。five-odyssey-save で始まるファイルを選んでください。'); return; }
+    const got = b, names = got.list.map((x) => NAME[x.k] + (x.k === 'club' ? `（${(x.v as Club).year}年目）` : '')).join('、');
+    ask('控えの記録に入れ替えますか？', `${got.at ? `${esc(got.at)}の控え：` : ''}${names}<br>この端末にある同じ種類の記録は消えます。`, '入れ替える', () => redo(putSaves(got) ? '控えの記録に入れ替えました。' : '保存できませんでした。端末の空きを確かめてください。元の記録はそのままです。'), () => redo());
+  });
+  ui.show(`<section class="screen over"><h2>記録の控え</h2><div class="panel"><p>経営、トーナメント、リーグ戦の記録は、この端末の中にだけあります。ブラウザのデータを消したり機種を変えたりすると消えるので、ときどき書き出しておくと安心です。</p><p data-bk aria-live="polite">${esc(note || (live ? '試合が終わってから、または試合をやめてから使えます。' : data ? '' : 'まだ書き出せる記録がありません。'))}</p></div><div class="row">${btn('out', 'ファイルに書き出す', 'primary', data && !live ? '' : 'disabled')}${btn('in', '控えから戻す', '', live ? 'disabled' : '')}</div>${btn('back', 'もどる')}</section>`, h, back, 'back');
 }
 /** 本物の名前とNBAのエンブレムの切り替え。もとのデータは、持ち主が自分で読み込む */
 function ownData(back: () => void, note = '') {

@@ -27,6 +27,8 @@ const BUSY = [...SHOOT, 'block', 'pass', 'steal', 'fake', 'stagger', 'fall', 'ha
 export class Match {
   o: Opts; R: Rules; rng: Rng;
   p: Player[] = [];
+  /** こぼれたシュートごとの、位置取りの運（選手10人分）。背の高い選手だけに集まらないようにする */
+  luck: number[] = Array(10).fill(0);
   ball: Ball = { st: 'dead', owner: -1, x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 0, ox: 0, oy: 1, oz: 0, dribble: false, used: false, phase: 0, from: -1, to: -1, t: 0, dur: 1, lob: false, tried: 0, last: 0, shot: null, reb: -1 };
   dir: [number, number] = [1, -1];
   phase: Phase = 'tip'; pt = 0;
@@ -238,7 +240,7 @@ export class Match {
   chance(p: Player, kind: Shot['kind'], c: number): number {
     const d = this.rimD(p, p.team), three = this.isThree(p.x, p.z, p.team), tired = 0.86 + 0.14 * p.stamina;
     if (kind === 'dunk') return clamp(0.95 - c * 0.26, 0, 0.98);
-    if (kind === 'layup') return clamp((0.74 + (this.rt(p, 'ins') - 75) * 0.0045) * (1 - c * 0.42) * tired, 0.05, 0.93);
+    if (kind === 'layup') return clamp((0.7 + (this.rt(p, 'ins') - 75) * 0.0045) * (1 - c * 0.42) * tired, 0.05, 0.93);
     const s = this.rt(p, three ? 'tri' : 'mid');
     const base = three ? 0.47 + (s - 78) * 0.0058 - Math.max(0, d - this.R.arc - 0.5) * 0.06 : 0.56 + (s - 78) * 0.0045 - Math.max(0, d - 4) * 0.012 + Math.max(0, 3 - d) * 0.04;
     return clamp(base * (1 - c * 0.5) * tired, 0.01, 0.9);
@@ -274,7 +276,7 @@ export class Match {
     let foul = -1;
     if (!ft && !this.o.practice) for (const e of this.p) if (e.team !== t && foul < 0 && e.st !== 'stagger') {
       const g = hyp(e.x - p.x, e.z - p.z); if (g > 0.95) continue;
-      if (this.rng.next() < (kind === 'jumper' ? 0.02 : 0.15) + (e.st === 'block' ? 0.07 : 0)) foul = e.id;
+      if (this.rng.next() < (kind === 'jumper' ? 0.015 : 0.1) + (e.st === 'block' ? 0.07 : 0)) foul = e.id;
     }
     if (foul >= 0) ch *= 0.55;
     // 手元での叩き落とし
@@ -317,9 +319,9 @@ export class Match {
     }
     if (s.air) { b.st = 'loose'; b.shot = null; b.t = 0; b.last = t; if (dead) this.after({ type: 'ft', team: t, shooter: s.by, n: s.pts, then: null }); else if (this.shot <= 0 && !this.shotOff()) this.turnover(null, '24秒バイオレーション', ''); return; }
     this.ev.push({ type: 'rim' }); if (s.dist > 5 && this.rng.next() < 0.3) this.ev.push({ type: 'board' });
-    const a = this.rng.next() < 0.55 ? atan2(b.vz, -b.vx) : atan2(-b.vz, b.vx) * 0.5 + (this.dir[t] > 0 ? Math.PI : 0) + this.rng.range(-1.2, 1.2), v = this.rng.range(1, 1.9) + s.dist * 0.2;
+    const a = this.rng.next() < 0.55 ? atan2(b.vz, -b.vx) : atan2(-b.vz, b.vx) * 0.5 + (this.dir[t] > 0 ? Math.PI : 0) + this.rng.range(-1.2, 1.2), v = this.rng.range(1, 3) + s.dist * 0.24;
     let vx = cos(a) * v; if (vx * this.dir[t] > 0) vx *= -0.5; // 板の向こうへは行かない
-    b.st = 'loose'; b.shot = null; b.t = 0; b.reb = t; b.vx = vx; b.vz = sin(a) * v; b.vy = this.rng.range(1.6, 3.4); b.y = RIM_Y + 0.12; b.last = t; this.ctl = false;
+    this.luck = this.p.map(() => { const u = this.rng.next(); return (u + u * u) * 1.65; }); b.st = 'loose'; b.shot = null; b.t = 0; b.reb = t; b.vx = vx; b.vz = sin(a) * v; b.vy = this.rng.range(1.6, 3.4); b.y = RIM_Y + 0.12; b.last = t; this.ctl = false;
     if (dead) this.after({ type: 'ft', team: t, shooter: s.by, n: s.pts, then: null });
   }
   private after(r: Restart) { this.phase = 'dead'; this.pt = -1.5; this.restart = r; this.ctl = false; this.whistled = true; }
@@ -640,7 +642,7 @@ export class Match {
       if (['stagger', 'fall', 'hang', 'layup', 'dunk'].includes(p.st) && p.t < p.dur) continue; if (p.st === 'jumper' && p.t < T_LAND - 0.05) continue;
       const d = hyp(b.x - p.x, b.z - p.z); if (d > 0.85 || b.y > this.reach(p) * 0.97 + p.y) continue;
       if (b.vy > 1.2 && b.y > 2.2) continue;
-      const s = 1.5 - d + (b.reb >= 0 && b.reb !== p.team ? 0.35 : 0) + this.rt(p, 'reb') * 0.012 + this.rng.next() * 0.5 + p.y * 0.6; if (s > bs) { second = best; bs = s; best = p; } else if (!second) second = p;
+      const s = 1.5 - d + (b.reb >= 0 ? (b.reb !== p.team ? 1.1 : 0) + (this.luck[p.id] ?? 0) * 1.3 : 0) + this.rt(p, 'reb') * 0.006 + this.rng.next() * 0.5 + p.y * 0.4; if (s > bs) { second = best; bs = s; best = p; } else if (!second) second = p;
     }
     if (!best) return;
     // 同時につかんだらジャンプボール

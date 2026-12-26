@@ -83,8 +83,8 @@ export function newClub(o: { me: string; n: number; min: number; seed: number })
 /** リーグ全体の、主な選手の平均 */
 const level = (c: Club) => { const o = c.teams.flatMap((t) => squadOf(c, t).map(ovr).sort((a, b) => b - a).slice(0, 10)); return o.reduce((a, b) => a + b, 0) / o.length; };
 export const rankOfPower = (c: Club) => [...c.teams].sort((a, b) => power(c, b) - power(c, a)).indexOf(c.me) + 1;
-/** 今の戦力での目標。始めるときに決まる */
-export const goalNow = (c: Club) => clamp(Math.round(rankOfPower(c) * 0.9 + 1), 2, Math.max(2, c.teams.length - 2));
+/** 今の戦力での目標。始めるときに決まる。戦力を落としても、真ん中より少し下までは求められる */
+export const goalNow = (c: Club) => clamp(Math.round(rankOfPower(c) * 0.9 + 1), 2, Math.max(2, Math.ceil(c.teams.length * 0.6)));
 function setGoal(c: Club) { c.goal = goalNow(c); }
 
 // ───────── 新しい選手
@@ -188,9 +188,9 @@ export function rush(c: Club, league: boolean) { for (let i = 0; i < 200 && c.ph
 function close(c: Club) {
   const q = c.comp!, rows = table(q), rank = rows.findIndex((r) => r.id === c.me) + 1, me = rows[rank - 1], res = result(q), n = c.teams.length, won = q.champion === c.me, final = q.ko.at(-1)!.some((t) => (t.a === c.me || t.b === c.me) && winner(t, q.best));
   money(c, '成績の賞金', cap(c) * (won ? 0.2 : final ? 0.1 : rank <= q.po ? 0.04 : 0)); if (tax(c)) money(c, '上限を超えた分の税', -tax(c));
-  const old = c.trust; c.trust = clamp(Math.round(c.trust + (c.goal - rank) * (30 / n) + (rank <= c.goal ? 6 : 0) + (won ? 25 : final ? 10 : 0) - (c.cash < 0 ? 18 : 0)), 0, 100); if (won) c.fan = clamp(c.fan + 8, 5, 100);
+  const old = c.trust; c.trust = clamp(Math.round(c.trust + (c.goal - rank) * (rank > c.goal ? 48 : 26) / n + (rank <= c.goal ? 6 : -4) + (won ? 25 : final ? 10 : 0) - (c.cash < 0 ? 18 : 0)), 0, 100); if (won) c.fan = clamp(c.fan + 8, 5, 100);
   c.hist.unshift({ year: c.year, team: c.me, rank, w: me.w, l: me.l, res, champ: q.champion!, mvp: q.mvp, profit: round(Object.values(c.book).reduce((a, b) => a + b, 0)) }); c.hist.length = Math.min(c.hist.length, 40);
-  c.last = rows.map((r) => r.id); c.sum = { rank, res, trust: c.trust - old }; c.phase = 'sum'; news(c, `${c.year}年目：${rank}位${res === `${rank}位` ? '' : `、${res}`}`);
+  c.last = rows.map((r) => r.id); c.sum = { rank, res, trust: c.trust - old }; c.phase = 'sum'; if (c.trust > 0 && c.trust <= 25) news(c, 'オーナーの信頼が残りわずかです。来季も目標に届かないと、解任されるかもしれません'); news(c, `${c.year}年目：${rank}位${res === `${rank}位` ? '' : `、${res}`}`);
 }
 
 // ───────── シーズンの後

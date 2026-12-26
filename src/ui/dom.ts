@@ -68,3 +68,10 @@ export class Nav {
   }
   ok() { this.cur?.click(); }
 }
+
+/** 文字をファイルとして渡す。スマホでは共有の画面を開き、使えなければダウンロードする */
+export async function giveFile(name: string, text: string): Promise<'ok' | 'cancel'> {
+  const f = new File([text], name, { type: 'application/json' });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [f] })) try { await navigator.share({ files: [f] }); return 'ok'; } catch (e) { if ((e as Error).name === 'AbortError') return 'cancel'; }
+  const a = document.createElement('a'), u = URL.createObjectURL(f); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); return 'ok';
+}
