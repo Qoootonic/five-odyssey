@@ -452,10 +452,10 @@ export class Match {
   }
   /** パスの相手。スティックの向きに近い味方、倒していなければ一番空いている味方 */
   target(p: Player, d: Pad | null): Player | null {
-    let best: Player | null = null, bs = -1e9; const m = d ? hyp(d.mx, d.mz) : 0;
+    let best: Player | null = null, bs = -1e9; const ux = d ? d.ax || d.az ? d.ax : d.mx : 0, uz = d ? d.ax || d.az ? d.az : d.mz : 0, m = hyp(ux, uz); // 狙いをつけていれば、スティックより先
     for (const q of this.p) if (q.team === p.team && q !== p) {
       const dx = q.x - p.x, dz = q.z - p.z, l = Math.max(0.1, hyp(dx, dz)), e = this.nearest(q.x, q.z, opp(p.team)), open = e ? hyp(e.x - q.x, e.z - q.z) : 4;
-      const s = m > 0.25 ? ((dx * d!.mx + dz * d!.mz) / l / m) * 10 - l * 0.12 + Math.min(open, 2.5) * 0.3 : Math.min(open, 4) - l * 0.14 + (q.x - p.x) * this.dir[p.team] * 0.08;
+      const s = m > 0.25 ? ((dx * ux + dz * uz) / l / m) * 10 - l * 0.12 + Math.min(open, 2.5) * 0.3 : Math.min(open, 4) - l * 0.14 + (q.x - p.x) * this.dir[p.team] * 0.08;
       if (s > bs) { bs = s; best = q; }
     }
     return best;

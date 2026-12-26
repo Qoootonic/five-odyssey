@@ -1,8 +1,9 @@
 /** 端末ごとの設定。保存できない環境では、その場限りで動く */
 export type Quality = 'auto' | 'low' | 'mid' | 'high';
-export type TouchMode = 'puni' | 'pad';
+/** なぞり／4ボタン／アクションボタン（押す・すべらせる・はじく） */
+export type TouchMode = 'puni' | 'pad' | 'act';
 export type SkillId = 'easy' | 'normal' | 'hard';
-export type GroupId = 'stick' | 'btns' | 'dash';
+export type GroupId = 'stick' | 'btns' | 'dash' | 'act';
 export interface Settings {
   quality: Quality;
   skill: SkillId;
@@ -26,9 +27,10 @@ export interface Settings {
   /** 自分用データがあるとき、本物の名前とエンブレムを出す */
   real: boolean;
 }
-export const DEFAULT_POS: Settings['pos'] = { stick: [0.15, 0.7], btns: [0.86, 0.66], dash: [0.69, 0.84] };
+export const DEFAULT_POS: Settings['pos'] = { stick: [0.15, 0.7], btns: [0.86, 0.66], dash: [0.69, 0.84], act: [0.86, 0.62] };
 const KEY = 'five-odyssey:settings';
 export const settings: Settings = { quality: 'auto', skill: 'normal', touch: 'puni', size: 1, opacity: 0.6, pos: structuredClone(DEFAULT_POS), vBgm: 0.6, vFx: 0.8, bankName: '', replay: true, dash: 'flick', zoom: 0.5, relayOnly: false, real: true };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* 初期値で続行 */ }
+settings.pos = { ...structuredClone(DEFAULT_POS), ...settings.pos }; if (!['puni', 'pad', 'act'].includes(settings.touch)) settings.touch = 'puni';
 if (typeof settings.zoom !== 'number' || !(settings.zoom >= 0 && settings.zoom <= 1)) settings.zoom = 0.5;
 export function saveSettings() { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* 保存なしで続行 */ } }

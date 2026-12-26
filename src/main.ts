@@ -110,7 +110,7 @@ function enter(m: Match, again = false) {
   match = m; view.attract = false; view.setMatch(m, home); hud.build(m); live = true; paused = false; acc = 0; hud.lead = 0; quality.settle(); touch.reset(); if (drill || m.phase === 'over') return;
   if (again) { hud.say('試合の続き', `${qName(m.q)}　残り ${clockText(m.clock)}`, '', 1.6); return; }
   if (game) { const n = nextGame(game.c); if (n) hud.say(n.name, n.note, '', 1.6); }
-  hud.say(`${teams[0].short}　対　${teams[1].short}`, `${HALL_NAME[courtOf(home).hall]}　${rules === 'NBA' ? 'NBAルール' : '国際ルール'}　${minutes}分×4`, '', 1.6); hud.say('ジャンプボール', `ボールが上がりきる所で${input.device === 'touch' ? '画面の右側を長押し' : 'シュートボタン'}`, '', 1.4);
+  hud.say(`${teams[0].short}　対　${teams[1].short}`, `${HALL_NAME[courtOf(home).hall]}　${rules === 'NBA' ? 'NBAルール' : '国際ルール'}　${minutes}分×4`, '', 1.6); hud.say('ジャンプボール', `ボールが上がりきる所で${input.device === 'touch' ? settings.touch === 'puni' ? '画面の右側を長押し' : '［ブロック］' : 'シュートボタン'}`, '', 1.4);
 }
 function boxHtml(t: TeamId) {
   const l = match.o.teams[t].players, b = match.box[t], f = (a: number, c: number) => `${a}/${c}`, row = (n: string, q: Box, cls = '') => `<tr class="${cls}"><th>${n}</th><td>${Math.round(q.min / 60)}</td><td><b>${q.pts}</b></td><td>${f(q.fgm, q.fga)}</td><td>${f(q.tpm, q.tpa)}</td><td>${f(q.ftm, q.fta)}</td><td>${q.or + q.dr}</td><td>${q.ast}</td><td>${q.stl}</td><td>${q.blk}</td><td>${q.to}</td><td>${q.pf}</td><td>${q.pm > 0 ? '+' : ''}${q.pm}</td></tr>`;
@@ -142,9 +142,9 @@ const zoomBy = (d: number) => { settings.zoom = Math.round(Math.min(1, Math.max(
 const zoomRow = () => `<div class="row vol"><span class="lab">選手の大きさ</span>${btn('z-', '－')}<i style="--v:${settings.zoom * 100}%"></i><b>${Math.round(settings.zoom * 10)}</b>${btn('z+', '＋')}</div>`, zoomH = (re: () => void) => ({ 'z-': () => { zoomBy(-0.1); re(); }, 'z+': () => { zoomBy(0.1); re(); } });
 function choice<T extends string>(h: Record<string, () => void>, id: string, label: string, now: T, opts: [T, string][], set: (v: T) => void) { return `<div class="row"><span class="lab">${label}</span>${opts.map(([v, n]) => { h[`${id}-${v}`] = () => set(v); return btn(`${id}-${v}`, n, v === now ? 'on' : ''); }).join('')}</div>`; }
 function how(back: () => void) {
-  const k = (a: Action) => (input.device === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a])), t = input.device === 'touch', T = (a: Action, s: string) => (t ? s : `<kbd>${esc(k(a))}</kbd>`), puni = settings.touch === 'puni', n = (g: string, b: string) => (puni ? g : `［${b}］`);
+  const k = (a: Action) => (input.device === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a])), t = input.device === 'touch', T = (a: Action, s: string) => (t ? s : `<kbd>${esc(k(a))}</kbd>`), puni = settings.touch === 'puni', ab = settings.touch === 'act', n = (g: string, b: string) => (puni ? g : ab && b === 'ドリブル' ? '［ダッシュ］をはじく' : `［${ab && b === '呼ぶ' ? '壁を呼ぶ' : b}］`);
   ui.show(`<section class="screen over"><h2>遊び方</h2><div class="list howto"><h3>シュート</h3><p>${T('shoot', n('右側を長押し', 'シュート'))}を押すと構えて跳び、離すと打ちます。目盛りの<b class="y">黄色の線</b>で離すと入りやすくなります。守備が近い、遠い、疲れているときは入りにくくなります。押してすぐ離すとシュートのふりになり、その後はもうドリブルできません。</p><p>${t ? 'ダッシュ' : T('dash', '')}でゴールへ向かいながら打つと、レイアップやダンクになります。</p>
-    <h3>攻め</h3><p>${T('pass', n('右側をタップ', 'パス'))} パス（スティックを倒した方の味方へ。足元に白い輪が出ます）　${T('lob', n('上へはじく', 'ロブ'))} 浮き球のパス　${T('move', n('横へはじく', 'ドリブル'))} ドリブル技　${T('call', n('下へはじく', '呼ぶ'))} 味方が壁を作る（スクリーン）</p>
+    <h3>攻め</h3><p>${T('pass', n('右側をタップ', 'パス'))} パス（${t && ab ? 'ボタンを押したまま味方の方へすべらせ、離すと出ます。軽く押すだけなら、スティックを倒した方の味方へ' : 'スティックを倒した方の味方へ'}。足元に白い輪が出ます）　${T('lob', n('上へはじく', 'ロブ'))} 浮き球のパス　${T('move', n('横へはじく', 'ドリブル'))} ドリブル技　${T('call', n('下へはじく', '呼ぶ'))} 味方が壁を作る（スクリーン）</p>
     <h3>守り</h3><p>${T('pass', n('タップ', '切替'))} ボールに近い味方へ切替　${T('shoot', n('上へはじく', 'ブロック'))} ブロックとリバウンド　${T('move', n('横へはじく', '奪う'))} スティール（失敗すると反則になることがあります）　${T('lob', n('長押し', '寄せる'))} 相手の前に立って体を寄せる　${T('call', n('下へはじく', '味方'))} 味方が手助けに来る</p>
     <h3>覚えておきたいルール</h3><p>24秒以内にシュート（攻撃リバウンドの後は14秒）。8秒以内に相手側へ運び、運んだ後は自分側へ戻れません。ゴール下の色の付いた所に、攻撃側は3秒を超えていられません。${match?.o.rules === 'NBA' ? 'NBAでは守備側にも3秒の決まりがあります。' : ''}ドリブルをやめた後に歩くとトラベリング、もう一度つくとダブルドリブルです。</p><p>選手の反則はNBAで6つ、国際ルールで5つで退場。1クォーターのチームの反則が5つ目からは、相手にフリースローが与えられます。</p>
     <h3>そのほか</h3><p>選手の大きさは、試合中でも${t ? '右上の ＋ と －' : '<kbd>＋</kbd><kbd>－</kbd>キー'}か一時停止の画面で変えられます。疲れた選手は、ボールが止まったときに自動で交代します。</p></div>${btn('back', 'もどる', 'primary')}</section>`, { back }, back);
@@ -152,8 +152,8 @@ function how(back: () => void) {
 function config(back: () => void) {
   const h: Record<string, () => void> = { back, keys: () => keys(() => config(back)), edit: () => editPad(() => config(back)), sound: () => sounds(() => config(back)), own: () => ownData(() => config(back)), bk: () => backup(() => config(back)) }, redo = () => { saveSettings(); config(back); }; Object.assign(h, zoomH(() => config(back)));
   ui.show(`<section class="screen over"><h2>設定</h2><div class="panel conf">${choice(h, 'q', '画質', settings.quality, [['auto', '自動'], ['low', '軽い'], ['mid', '標準'], ['high', 'きれい']], (v) => { settings.quality = v; quality.apply(); redo(); })}${zoomRow()}
-    ${choice(h, 'rep', 'リプレイ', settings.replay ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.replay = v === 'y'; redo(); })}${choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['pad', '画面のコントローラー']], (v) => { settings.touch = v; redo(); })}${choice(h, 'dash', 'スマホのダッシュ', settings.dash, [['flick', 'はじく'], ['always', 'いつも'], ['far', '大きく倒す']], (v) => { settings.dash = v; redo(); })}
-    <div class="row">${btn('sound', '音の設定')}${btn('edit', 'ボタンの大きさ・位置・濃さ', '', settings.touch === 'pad' ? '' : 'disabled')}${btn('keys', 'キーとパッドの割り当て')}${btn('own', '名前とエンブレム')}${btn('bk', '記録の控え')}</div></div>${btn('back', 'もどる', 'primary')}</section>`, h, back, document.querySelector('.conf') ? undefined : 'back');
+    ${choice(h, 'rep', 'リプレイ', settings.replay ? 'y' : 'n', [['y', 'あり'], ['n', 'なし']], (v) => { settings.replay = v === 'y'; redo(); })}${choice(h, 'touch', 'スマホの操作', settings.touch, [['puni', 'なぞり操作'], ['act', 'アクションボタン'], ['pad', '4ボタン']], (v) => { settings.touch = v; redo(); })}${choice(h, 'dash', 'スマホのダッシュ', settings.dash, [['flick', 'はじく'], ['always', 'いつも'], ['far', '大きく倒す']], (v) => { settings.dash = v; redo(); })}
+    <div class="row">${btn('sound', '音の設定')}${btn('edit', 'ボタンの大きさ・位置・濃さ', '', settings.touch !== 'puni' ? '' : 'disabled')}${btn('keys', 'キーとパッドの割り当て')}${btn('own', '名前とエンブレム')}${btn('bk', '記録の控え')}</div></div>${btn('back', 'もどる', 'primary')}</section>`, h, back, document.querySelector('.conf') ? undefined : 'back');
 }
 /** 経営と大会の記録を、ファイルに書き出したり戻したりする */
 function backup(back: () => void, note = '') {
@@ -302,6 +302,7 @@ function act(a: Act): string {
   const t = input.device === 'touch', puni = settings.touch === 'puni';
   if (a === 'stick') return t ? (puni ? '左側のなぞり' : 'スティック') : input.device === 'pad' ? '左スティック' : '矢印キー';
   if (t && puni) return { shoot: '右側の長押し', pass: '右側のタップ', move: '右側の横はじき', dash: settings.dash === 'flick' ? '左側のはじき' : '左側の大きななぞり', guard: '右側の長押し', steal: '右側の横はじき', jump: '右側の上はじき' }[a];
+  if (t && settings.touch === 'act' && a === 'move') return '［ダッシュ］をはじく操作';
   if (t) return `［${{ shoot: 'シュート', pass: 'パス', move: 'ドリブル', dash: 'ダッシュ', guard: '寄せる', steal: '奪う', jump: 'ブロック' }[a]}］`;
   const id = ({ shoot: 'shoot', pass: 'pass', move: 'move', dash: 'dash', guard: 'lob', steal: 'move', jump: 'shoot' } as const)[a]; return input.device === 'pad' ? `${padName(input.bind.pad[id])}ボタン` : `${keyName(input.bind.key[id])}キー`;
 }
