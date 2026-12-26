@@ -13,6 +13,8 @@ import type { ReplayPlayer } from './replay.ts';
 export const CURSOR = ['#ffe03a', '#ff6f91'];
 /** コートを斜めから見る角度。攻める側へ振る */
 const YAW = 0.34;
+/** 設定の大きさ（0〜1）からカメラの近さへ。0.5で1、一番寄ると1.4 */
+export const nearOf = (z: number) => (z <= 0.5 ? z * 2 : 1 + (z - 0.5) * 0.8);
 export class View {
   gl: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(32, 16 / 9, 0.5, 160);
   private hemi = new THREE.HemisphereLight('#ffffff', '#c39a68', 1.7); private sun = new THREE.DirectionalLight('#fff6e6', 2.2);
@@ -75,7 +77,7 @@ export class View {
     const hang = m.p.find((p) => p.st === 'hang'); this.arena.rims.forEach((r, i) => { const h = hang && hang.x > 0 === !!i, a = (i ? 1 : -1) * ((h ? -0.12 : 0) + (this.netT[i] < 0.7 && this.shake > 0 ? Math.sin(this.netT[i] * 40) * 0.05 * (0.7 - this.netT[i]) : 0)); r.rotation.z += (a - r.rotation.z) * Math.min(1, dt * 20); r.position.y = RIM_Y; });
     if (!show) this.clocks(m); this.arena.group.traverse((o) => { if (o.name === 'led') { const t = ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).map!; t.offset.x = Math.floor(this.time / 7) / 6 + clamp((this.time % 7) * 2 - 1, 0, 1) / 6; } });
     // カメラ
-    this.shake = Math.max(0, this.shake - dt * 2.2); const dir = m.phase === 'tip' ? 0 : m.dir[m.poss], z0 = this.attract ? 0.25 : settings.zoom; this.near += (z0 - this.near) * (1 - Math.exp(-4 * dt));
+    this.shake = Math.max(0, this.shake - dt * 2.2); const dir = m.phase === 'tip' ? 0 : m.dir[m.poss], z0 = this.attract ? 0.25 : nearOf(settings.zoom); this.near += (z0 - this.near) * (1 - Math.exp(-4 * dt));
     const wantYaw = this.attract ? Math.sin(this.time * 0.13) * 0.5 : m.phase === 'ft' ? dir * 0.62 : dir * YAW, front = clamp(bx * dir, 0, 7); this.yaw += (wantYaw - this.yaw) * (1 - Math.exp(-1.7 * dt));
     const lim = m.R.hl - 3.6 - this.near * -1.6, tx = clamp(bx + dir * (2.4 - front * 0.12), -lim, lim), tz = clamp(bz * (0.38 + this.near * 0.3) - 0.3, -4.4, 4.8), k = 1 - Math.exp(-3.2 * dt); this.look.x += (tx - this.look.x) * k; this.look.z += (tz - this.look.z) * k;
     const dist = 27 - this.near * 13.5, h = 11.2 - this.near * 4.9, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), up = 1.15 + this.near * 0.25;
