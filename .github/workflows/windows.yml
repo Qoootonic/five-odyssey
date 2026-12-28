@@ -6,9 +6,9 @@ on:
 permissions:
   contents: read
 jobs:
-  exe:
-    runs-on: windows-latest
-    timeout-minutes: 15
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,13 +19,23 @@ jobs:
       - run: npm run build
       - name: 土台のEXEが、いまのプログラムから作ったものと同じか
         working-directory: windows
-        shell: bash
         run: |
-          CGO_ENABLED=0 GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -H windowsgui" -o ../built.exe .
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -H windowsgui" -o ../built.exe .
           cmp ../built.exe FiveOdyssey-base.exe
-      - run: npm install --no-save playwright-core@1.56
+      - uses: actions/upload-artifact@v4
+        with: { name: exe, path: dist/download/FiveOdyssey.exe }
+  run:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: exe, path: exe }
+      - run: npm install --no-save --no-package-lock --ignore-scripts --prefix check playwright-core@1.56
       - name: 起動して確かめる
-        run: node scripts/exe-check.mjs dist/download/FiveOdyssey.exe
+        shell: bash
+        run: cp scripts/exe-check.mjs check/ && node check/exe-check.mjs exe/FiveOdyssey.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots, if-no-files-found: ignore }
