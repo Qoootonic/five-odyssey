@@ -98,7 +98,7 @@ func main() {
 	web = edge.NewChromium()
 	web.DataPath = data
 	web.AdditionalBrowserArgs = []string{"--autoplay-policy=no-user-gesture-required"}
-	if v := os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"); v != "" { // 自動の確認で使う
+	if v := os.Getenv("FIVE_ODYSSEY_ARGS"); v != "" { // 自動の確認で使う（WebView2 の決まった名前は、部品が先に空にする）
 		web.AdditionalBrowserArgs = append(web.AdditionalBrowserArgs, v)
 	}
 	web.SetErrorCallback(func(err error) { tell("画面を開けませんでした。\n" + err.Error()) })

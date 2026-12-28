@@ -14,7 +14,7 @@ const must = (ok, s) => { if (!ok) throw new Error(s); note(`OK ${s}`); };
 const shot = (n) => ps(`Add-Type -A System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save("$pwd\\shots\\${n}.png")`);
 let port = 9300;
 async function open(data, args = '') {
-  const p = spawn(exe, [], { env: { ...process.env, LOCALAPPDATA: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${++port} ${args}` } }), at = Date.now(); let log = ''; for (const o of [p.stdout, p.stderr]) o.on('data', (d) => { log += d; });
+  const p = spawn(exe, [], { env: { ...process.env, LOCALAPPDATA: data, FIVE_ODYSSEY_ARGS: `--remote-debugging-port=${++port} ${args}` } }), at = Date.now(); let log = ''; for (const o of [p.stdout, p.stderr]) o.on('data', (d) => { log += d; });
   const done = new Promise((r) => p.on('exit', (c) => r(c)));
   for (;;) {
     try {
