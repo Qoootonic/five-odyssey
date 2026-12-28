@@ -1,0 +1,2 @@
+windows/*.exe binary
+*.go text eol=lf

@@ -65,10 +65,19 @@ function demo() {
   endNet(); game = drill = null; view.marks = []; live = paused = false; stopShow(); const a = any(); let b = any(); while (b === a || b.league !== a.league) b = any();
   match = new Match({ teams: [a, b], rules: a.league === 'NBA' ? 'NBA' : 'FIBA', minutes: 5, humans: [false, false], skill: 'normal', seed: (Math.random() * 1e9) | 0, kits: autoKits(a, b) }); view.attract = true; view.setMatch(match, a); hud.clear(); quality.settle();
 }
+/** Windows 版の中で動いているか */
+const inExe = 'fiveExe' in window;
+/** Windows 版をダウンロードする画面 */
+function winView() {
+  const pc = /Windows/.test(navigator.userAgent);
+  ui.show(`<section class="screen over"><h2>Windows版</h2><div class="panel win"><p>パソコンに置いて、ダブルクリックで遊べるEXEファイルです。${pc ? '' : '<b>Windows 10・11のパソコンで開いてダウンロードしてください。</b>'}</p>
+    <ul><li>約7MB。インストールはいりません</li><li>ネットにつないで開くと、いつも最新の版で遊べます。つながらないときも、1人用は遊べます</li><li>F11キーで全画面になります</li><li>大会や経営の記録は、ブラウザ版とは別です。［設定］の控えで移せます</li><li>初めて開くときに青い画面で止められたら、「詳細情報」→「実行」を押します。作り手の証明書を付けていないためです</li></ul></div>
+    <div class="row">${btn('back', 'もどる')}${btn('get', 'ダウンロード', 'primary')}</div></section>`, { back: title, get: () => { const a = document.createElement('a'); a.href = './download/FiveOdyssey.exe'; a.download = 'FiveOdyssey.exe'; document.body.append(a); a.click(); a.remove(); } }, title, 'get');
+}
 function title() {
   if (live || !match) demo(); online.leave();
-  ui.show(`<section class="screen title"><h1 class="logo">FIVE<br>ODYSSEY<small>ファイブ・オデッセイ</small></h1><div class="menu">${btn('play', 'エキシビション', 'primary')}${btn('cup', 'トーナメント')}${btn('league', 'リーグ戦')}${btn('club', '経営')}${btn('drill', '練習')}${btn('net', 'オンライン対戦')}${btn('how', '遊び方')}${btn('config', '設定')}
-    <span class="keys" ${input.device === 'touch' ? 'hidden' : ''}>矢印キー／スティックで選び、<kbd>${esc(keyName(input.bind.key.pass))}</kbd><kbd>${esc(padName(input.bind.pad.pass))}</kbd>で決定</span></div></section>`, { play: setup, cup: () => compMenu('cup'), league: () => compMenu('league'), club: () => club.menu(), drill: drillMenu, net: () => online.menu(), how: () => how(title), config: () => config(title) }, null, 'play');
+  ui.show(`<section class="screen title"><h1 class="logo">FIVE<br>ODYSSEY<small>ファイブ・オデッセイ</small></h1><div class="menu">${btn('play', 'エキシビション', 'primary')}${btn('cup', 'トーナメント')}${btn('league', 'リーグ戦')}${btn('club', '経営')}${btn('drill', '練習')}${btn('net', 'オンライン対戦')}${btn('how', '遊び方')}${btn('config', '設定')}${__SW__ && !inExe ? btn('win', 'Windows版をダウンロード', 'wide') : ''}
+    <span class="keys" ${input.device === 'touch' ? 'hidden' : ''}>矢印キー／スティックで選び、<kbd>${esc(keyName(input.bind.key.pass))}</kbd><kbd>${esc(padName(input.bind.pad.pass))}</kbd>で決定${inExe ? '　<kbd>F11</kbd>で全画面' : ''}</span></div></section>`, { play: setup, win: winView, cup: () => compMenu('cup'), league: () => compMenu('league'), club: () => club.menu(), drill: drillMenu, net: () => online.menu(), how: () => how(title), config: () => config(title) }, null, 'play');
 }
 const BARS: [string, (t: TeamData) => number][] = [['攻撃', (t) => mean(t, (p) => (stat(p, 'ins') + stat(p, 'mid') + stat(p, 'pas')) / 3)], ['3点', (t) => mean(t, (p) => stat(p, 'tri'))], ['守備', (t) => mean(t, (p) => (stat(p, 'def') + stat(p, 'stl') + stat(p, 'blk')) / 3)], ['リバウンド', (t) => mean(t, (p) => stat(p, 'reb'))], ['速さ', (t) => mean(t, (p) => stat(p, 'spd'))]];
 const mean = (t: TeamData, f: (p: TeamData['players'][0]) => number) => t.players.slice(0, 8).reduce((s, p) => s + f(p), 0) / 8;

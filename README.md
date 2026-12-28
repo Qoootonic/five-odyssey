@@ -118,6 +118,26 @@ Node.js 22.18 以上と、WebGL 2 が使えるブラウザ（iPhoneは iOS 16.4 
 
 手元で試すときは、`npm run build` の後に `npx wrangler dev` を実行し、表示されたURLをブラウザの2つの画面で開きます。`npm run dev` では、オンライン対戦はつながりません。
 
+## Windows版
+
+タイトル画面の［Windows版をダウンロード］から、EXEファイルをダウンロードできます。Windows 10・11（64ビット）用で、インストールはいりません。
+
+- **ネットにつながるとき**：公開版を開くので、いつも最新です。オンライン対戦もできます
+- **つながらないとき**：前に開いた版か、EXEの中に入っているゲームで、1人用を遊べます
+- F11キー（またはAlt＋Enter）で全画面になります
+- 記録は、ブラウザ版とは別の場所（`%LOCALAPPDATA%\FiveOdyssey`）に残ります。「記録の控え」で移せます
+- 作り手の証明書を付けていないので、初めて開くときに「WindowsによってPCが保護されました」と出ることがあります。「詳細情報」→「実行」で開けます
+- 画面の表示には、Windowsに入っている WebView2 を使います。入っていないパソコンでは、入れ方の案内が出ます
+
+`windows/main.go` が窓のプログラムで、先に作った土台の `windows/FiveOdyssey-base.exe` をGitに入れてあります。`npm run build` のときに、その後ろへゲーム一式を付けて `dist/download/FiveOdyssey.exe` を作ります（`scripts/exe.ts`）。土台を作り直すときは、`windows/` で次を実行します（Go 1.27.5）。
+
+```
+go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -H windowsgui" -o FiveOdyssey-base.exe .
+```
+
+`.github/workflows/windows.yml` が、GitHubのWindowsで実際に起動して確かめます。
+
 ## ルール
 
 NBA同士はNBAルール、Bリーグ同士は国際ルール（FIBA）、混ざった対戦ではどちらか選べます。
@@ -173,6 +193,7 @@ NBA同士はNBAルール、Bリーグ同士は国際ルール（FIBA）、混ざ
 | `src/sim/` | 試合の計算（画面とは別。1秒60回で、同じ入力なら必ず同じ結果） |
 | `src/render/` | 3D表示。`body.ts` 体と顔、`hair.ts` 髪とひげ、`players.ts` 動き、`arena.ts` コートと会場、`replay.ts` リプレイ、`digest.ts` 自動の試合のハイライト |
 | `src/net/` | オンライン対戦。`link.ts` 接続、`lockstep.ts` 操作のやり取り、`game.ts` 1試合の進行 |
+| `windows/` | Windows版の窓のプログラム |
 | `worker/` | Cloudflareに置く、部屋の受付と中継 |
 | `src/ui/` | メニュー、得点板、ユニフォーム（`kit.ts`）、部屋の画面（`online.ts`） |
 | `src/modes/` | 大会の進行と順位（`comp.ts`）、経営（`club.ts`）、練習（`drill.ts`） |
@@ -191,6 +212,7 @@ NBA同士はNBAルール、Bリーグ同士は国際ルール（FIBA）、混ざ
 | [three.js](https://threejs.org/) | 3D表示 | MIT |
 | [spessasynth_core](https://github.com/spessasus/spessasynth_core) | 音楽の再生 | Apache 2.0 |
 | Fluid (R3) General MIDI SoundFont（Frank Wen） | 音楽の音色 | MIT |
+| [go-webview2](https://github.com/wailsapp/go-webview2) と Go | Windows版の窓 | MIT、ISC、BSD |
 | [MakeHuman](https://github.com/makehumancommunity/makehuman) の人体の素材 | 選手の体の形 | CC0 |
 
 曲と効果音は、姉妹作「イレブン・オデッセイ」とこのゲームのために作ったオリジナルです。全文は、ゲーム内の「設定」→「音の設定」→「ライセンス」で読めます。

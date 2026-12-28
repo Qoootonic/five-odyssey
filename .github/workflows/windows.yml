@@ -1,0 +1,31 @@
+name: Windows版の確認
+on:
+  push:
+    paths: ['windows/**', 'scripts/exe.ts', 'scripts/exe-check.mjs', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.27.5', cache-dependency-path: windows/go.sum }
+      - run: npm ci
+      - run: npm run build
+      - name: 土台のEXEが、いまのプログラムから作ったものと同じか
+        working-directory: windows
+        shell: bash
+        run: |
+          CGO_ENABLED=0 GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w -H windowsgui" -o ../built.exe .
+          cmp ../built.exe FiveOdyssey-base.exe
+      - run: npm install --no-save playwright-core@1.56
+      - name: 起動して確かめる
+        run: node scripts/exe-check.mjs dist/download/FiveOdyssey.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots, if-no-files-found: ignore }

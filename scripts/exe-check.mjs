@@ -1,0 +1,49 @@
+// Windows の上で、できた EXE を実際に動かして確かめる（.github/workflows/windows.yml から使う）
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { chromium } from 'playwright-core';
+
+const exe = resolve(process.argv[2]), OFF = '--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"';
+mkdirSync('shots', { recursive: true });
+const ps = (s) => execFileSync('powershell', ['-NoProfile', '-Command', s]).toString().trim();
+const note = (s) => console.log(`::notice::${s}`);
+const must = (ok, s) => { if (!ok) throw new Error(s); note(`OK ${s}`); };
+const shot = (n) => ps(`Add-Type -A System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save("$pwd\\shots\\${n}.png")`);
+let port = 9300;
+async function open(data, args = '') {
+  const p = spawn(exe, [], { env: { ...process.env, LOCALAPPDATA: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${++port} ${args}` } }), at = Date.now();
+  const done = new Promise((r) => p.on('exit', (c) => r(c)));
+  for (;;) {
+    try {
+      const b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 }), page = b.contexts()[0].pages()[0];
+      await page.waitForSelector('.title', { timeout: 30000 }); note(`タイトルまで ${((Date.now() - at) / 1000).toFixed(1)}秒`);
+      return { p, page, done, close: async () => { ps(`(Get-Process -Id ${p.pid}).CloseMainWindow()`); const c = await Promise.race([done, wait(15000, 'まだ動いている')]); must(c === 0, `閉じると終わる（${c}）`); await b.close().catch(() => {}); } };
+    } catch (e) { if (Date.now() - at > 60000 || p.exitCode !== null) { shot('error'); throw e; } await wait(500); }
+  }
+}
+const dir = () => mkdtempSync(`${tmpdir()}\\five-`);
+try {
+  const a = dir();
+  let g = await open(a, OFF);
+  must(await g.page.evaluate(() => window.fiveExe === true && !navigator.serviceWorker.controller && location.host === 'five-odyssey.qoootonic.workers.dev'), 'ネットなしの初めての起動で、中のゲームが開く');
+  must(!(await g.page.$('[data-nav=win]')), 'EXEの中ではダウンロードのボタンを出さない'); shot('offline');
+  await g.page.click('[data-nav=cup]'); await g.page.click('[data-nav=back]').catch(() => {});
+  await g.page.waitForSelector('.title'); await g.page.click('[data-nav=play]'); await g.page.click('[data-nav=go]'); await g.page.waitForSelector('.bug'); await wait(4000);
+  const n = await g.page.evaluate(() => window.five.match.p.length); must(n === 10, '試合が始まる'); shot('match');
+  const size = () => ps(`Add-Type -Name W -Namespace N -MemberDefinition '[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, int[] r);'; $r=New-Object int[] 4; [void][N.W]::GetWindowRect((Get-Process -Id ${g.p.pid}).MainWindowHandle,$r); $r -join ','`);
+  const f11 = async () => { ps(`Add-Type -A System.Windows.Forms; (New-Object -ComObject WScript.Shell).AppActivate(${g.p.pid}) | Out-Null; Start-Sleep -m 300; [Windows.Forms.SendKeys]::SendWait('{F11}')`); await wait(800); };
+  const s0 = size(); await f11(); const s1 = size(); shot('full'); await f11(); const s2 = size();
+  must(s0 !== s1 && s1.startsWith('0,0,') && s0 === s2, `F11で全画面、もう一度で元の大きさ（${s0} → ${s1} → ${s2}）`);
+  const two = spawn(exe, [], { env: { ...process.env, LOCALAPPDATA: a } }), code = await Promise.race([new Promise((r) => two.on('exit', r)), wait(10000, 'まだ動いている')]);
+  must(code === 0, '二つ目を開くと、前の窓を出して終わる');
+  await g.page.evaluate(() => { localStorage.setItem('five-check', '1'); }); await g.close();
+  g = await open(a, OFF); must(await g.page.evaluate(() => localStorage.getItem('five-check') === '1'), '閉じて開き直しても記録が残る'); await g.close();
+  g = await open(a); must(await g.page.evaluate(() => localStorage.getItem('five-check') === '1'), 'ネットにつないで開いても、同じ記録を使う');
+  const js = await g.page.evaluate(() => document.querySelector('script[src]').src), pub = /assets\/index[^"]*\.js/.exec(await (await fetch('https://five-odyssey.qoootonic.workers.dev/')).text())[0];
+  must(js.endsWith(pub), `ネットにつながるときは公開版が開く（${pub}）`); shot('online'); await wait(6000); await g.close();
+  g = await open(a, OFF); must((await g.page.evaluate(() => document.querySelector('script[src]').src)).endsWith(pub), '一度つないだ後は、ネットなしでも前に開いた最新の版で動く'); await g.close();
+} catch (e) { console.log(`::error::${String(e.message).replace(/\n/g, ' ').slice(0, 600)}`); process.exitCode = 1; }
+process.exit();
