@@ -9,9 +9,11 @@ import { chromium } from 'playwright-core';
 const exe = resolve(process.argv[2]), OFF = '--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"';
 mkdirSync('shots', { recursive: true });
 const ps = (s) => execFileSync('powershell', ['-NoProfile', '-Command', s]).toString().trim();
-const note = (s) => console.log(`::notice::${s}`);
+const notes = [], note = (s) => { notes.push(s); console.log(s); };
 const must = (ok, s) => { if (!ok) throw new Error(s); note(`OK ${s}`); };
 const shot = (n) => ps(`Add-Type -A System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save("$pwd\\shots\\${n}.png")`);
+/** 画面の写真の色の数。真っ黒や一色なら少ない */
+const colors = (n) => +ps(`Add-Type -A System.Drawing; $i=[Drawing.Bitmap]::FromFile("$pwd\\shots\\${n}.png"); $s=@{}; for($x=120;$x -lt 1000;$x+=11){for($y=180;$y -lt 700;$y+=11){$c=$i.GetPixel($x,$y); $s["$($c.R -shr 3),$($c.G -shr 3),$($c.B -shr 3)"]=1}}; $s.Count`);
 let port = 9300;
 async function open(data, args = '') {
   const p = spawn(exe, [], { env: { ...process.env, LOCALAPPDATA: data, FIVE_ODYSSEY_ARGS: `--remote-debugging-port=${++port} ${args}` } }), at = Date.now(); let log = ''; for (const o of [p.stdout, p.stderr]) o.on('data', (d) => { log += d; });
@@ -34,7 +36,7 @@ try {
   must(!(await g.page.$('[data-nav=win]')), 'EXEの中ではダウンロードのボタンを出さない'); shot('offline');
   await g.page.click('[data-nav=cup]'); await g.page.click('[data-nav=back]').catch(() => {});
   await g.page.waitForSelector('.title'); await g.page.click('[data-nav=play]'); await g.page.click('[data-nav=go]'); await g.page.waitForSelector('.bug'); await wait(4000);
-  const n = await g.page.evaluate(() => window.five.match.p.length); must(n === 10, '試合が始まる'); shot('match');
+  const n = await g.page.evaluate(() => window.five.match.p.length); must(n === 10, '試合が始まる'); shot('match'); const kinds = colors('match'); must(kinds > 150, `窓に試合の絵が出ている（色 ${kinds} 種類）`);
   const size = () => ps(`Add-Type -Name W -Namespace N -MemberDefinition '[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, int[] r);'; $r=New-Object int[] 4; [void][N.W]::GetWindowRect((Get-Process -Id ${g.p.pid}).MainWindowHandle,$r); $r -join ','`);
   const f11 = async () => { ps(`Add-Type -A System.Windows.Forms; (New-Object -ComObject WScript.Shell).AppActivate(${g.p.pid}) | Out-Null; Start-Sleep -m 300; [Windows.Forms.SendKeys]::SendWait('{F11}')`); await wait(800); };
   const s0 = size(); await f11(); const s1 = size(); shot('full'); await f11(); const s2 = size();
@@ -48,4 +50,5 @@ try {
   must(js.endsWith(pub), `ネットにつながるときは公開版が開く（${pub}）`); shot('online'); await wait(6000); await g.close();
   g = await open(a, OFF); must((await g.page.evaluate(() => document.querySelector('script[src]').src)).endsWith(pub), '一度つないだ後は、ネットなしでも前に開いた最新の版で動く'); await g.close();
 } catch (e) { console.log(`::error::${String(e.message).replace(/\n/g, ' ').slice(0, 600)}`); process.exitCode = 1; }
+console.log(`::notice::${notes.join(' ／ ')}`);
 process.exit();
