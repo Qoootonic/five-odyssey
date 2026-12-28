@@ -14,16 +14,18 @@ const must = (ok, s) => { if (!ok) throw new Error(s); note(`OK ${s}`); };
 const shot = (n) => ps(`Add-Type -A System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save("$pwd\\shots\\${n}.png")`);
 let port = 9300;
 async function open(data, args = '') {
-  const p = spawn(exe, [], { env: { ...process.env, LOCALAPPDATA: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${++port} ${args}` } }), at = Date.now();
+  const p = spawn(exe, [], { env: { ...process.env, LOCALAPPDATA: data, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${++port} ${args}` } }), at = Date.now(); let log = ''; for (const o of [p.stdout, p.stderr]) o.on('data', (d) => { log += d; });
   const done = new Promise((r) => p.on('exit', (c) => r(c)));
   for (;;) {
     try {
       const b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 }), page = b.contexts()[0].pages()[0];
       await page.waitForSelector('.title', { timeout: 30000 }); note(`タイトルまで ${((Date.now() - at) / 1000).toFixed(1)}秒`);
       return { p, page, done, close: async () => { ps(`(Get-Process -Id ${p.pid}).CloseMainWindow()`); const c = await Promise.race([done, wait(15000, 'まだ動いている')]); must(c === 0, `閉じると終わる（${c}）`); await b.close().catch(() => {}); } };
-    } catch (e) { if (Date.now() - at > 60000 || p.exitCode !== null) { shot('error'); throw e; } await wait(500); }
+    } catch (e) { if (Date.now() - at > 45000 || p.exitCode !== null) { why(p, log); shot('error'); throw e; } await wait(500); }
   }
 }
+/** うまくいかないとき、窓と部品の様子を文字で出す */
+const why = (p, log) => { let o = ''; for (const c of [`Get-Process | ? MainWindowTitle | % { "$($_.Name)|$($_.MainWindowTitle)|$($_.MainWindowHandle)" }`, `Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | % { "$($_.ProcessId) $($_.CommandLine)" } | select -First 2`]) try { o += ` ◆ ${ps(c).replace(/\s+/g, ' ').slice(0, 1500)}`; } catch (e) { o += e.message.slice(0, 200); } console.log(`::warning::exit=${p.exitCode} ${log.replace(/\s+/g, ' ').slice(0, 800)}${o}`); };
 const dir = () => mkdtempSync(`${tmpdir()}\\five-`);
 try {
   const a = dir();
