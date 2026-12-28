@@ -17,8 +17,8 @@ export function think(m: Match, pads: [Pad | null, Pad | null]) {
     return;
   }
   m.settle(); if (m.phase !== 'live' && m.phase !== 'inbound') return;
-  if (b.st === 'loose' || (b.st === 'shot' && !b.shot!.ft)) { chase(m); return; }
-  if (b.st === 'net') { for (const p of m.p) { const own = -m.dir[p.team]; go(p, own * (3 + (p.id % 5) * 1.6), ((p.id % 5) - 2) * 2.4, true); } return; }
+  if (m.phase === 'live' && (b.st === 'loose' || (b.st === 'shot' && !b.shot!.ft))) { chase(m); return; }
+  if (b.st === 'net' && m.phase === 'live') { for (const p of m.p) { const own = -m.dir[p.team]; go(p, own * (3 + (p.id % 5) * 1.6), ((p.id % 5) - 2) * 2.4, true); } return; }
   const t = m.poss;
   for (const p of m.p) if (p.team === t) attack(m, p, o, pads[t]); else defend(m, p, o);
 }

@@ -64,7 +64,7 @@ export class Drill {
   next() { const m = this.m, l = m.team(0).filter((p) => p.id !== m.ball.owner), q = l[Math.floor(m.rng.next() * l.length)]; this.from = m.ball.owner; this.at = q.id; this.marks = [{ x: q.x, z: q.z, r: 0.8, on: true }]; }
   private arrange() {
     const m = this.m; this.wait = -1; this.shot = false; this.marks = []; this.left = this.def.sec ?? 0; this.fire = 0;
-    if (!(this.def.id === 'pass' && this.last === 'ok')) { m.phase = 'live'; m.pt = 0; m.whistled = m.hold = m.timeUp = false; m.restart = null; m.shot = 24; m.t5 = m.line = m.back = 0; m.front = true; m.ctl = false; Object.assign(m.ball, { st: 'loose', owner: -1, shot: null, reb: -1, tried: 0 }); for (const p of m.p) { p.stamina = 1; p.cool = 0; p.aim = 0; p.think = 0.3; p.drive = 0; m.place(p, -12, 6); } }
+    if (!(this.def.id === 'pass' && this.last === 'ok')) { m.phase = 'live'; m.pt = 0; m.whistled = m.hold = m.timeUp = false; m.restart = null; m.wind = null; m.carry = m.fetch = -1; m.shot = 24; m.t5 = m.line = m.back = 0; m.front = true; m.ctl = false; Object.assign(m.ball, { st: 'loose', owner: -1, shot: null, reb: -1, tried: 0 }); for (const p of m.p) { p.stamina = 1; p.cool = 0; p.aim = 0; p.think = 0.3; p.drive = 0; m.place(p, -12, 6); } }
     m.front = true; this.def.set(this); m.front = true; const b = m.ball; if (b.st === 'held') m.handAt(m.p[b.owner]); b.ox = b.x; b.oy = b.y; b.oz = b.z;
   }
   /** Match.step の後に呼ぶ。ev はそのコマの出来事 */

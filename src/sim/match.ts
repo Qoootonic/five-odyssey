@@ -23,6 +23,8 @@ const EASE = { easy: { steal: 1, fin: 1, ai: 0.88 }, normal: { steal: 0.6, fin: 
 const emptyBox = (): Box => ({ min: 0, pts: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, or: 0, dr: 0, ast: 0, stl: 0, blk: 0, to: 0, pf: 0, pm: 0 });
 /** 腕を伸ばしたとき、足の裏から手のひらまでの高さ。画面の選手の腕の長さに合わせてあり、ダンクのボールはここに置く */
 const palm = (p: Player) => p.info.cm * 0.0108;
+/** スローインで振りかぶる時間 */
+const WIND = 0.24;
 export const SHOOT = ['jumper', 'layup', 'dunk', 'ftshot'];
 const BUSY = [...SHOOT, 'block', 'pass', 'steal', 'fake', 'stagger', 'fall', 'hang'];
 
@@ -91,7 +93,7 @@ export class Match {
 
   // ───────── 進行
   jumpBall(x: number) {
-    this.phase = 'tip'; this.pt = 0; this.restart = null; this.ctl = false; this.hold = true;
+    this.phase = 'tip'; this.pt = 0; this.carry = this.fetch = -1; this.restart = null; this.ctl = false; this.hold = true;
     Object.assign(this.ball, { st: 'dead', owner: -1, x, y: 1.2, z: 0, vx: 0, vy: 0, vz: 0, shot: null, reb: -1 });
     for (const p of this.p) {
       const i = p.id % 5, s = p.team ? 1 : -1;
@@ -102,16 +104,19 @@ export class Match {
   }
   place(p: Player, x: number, z: number) { p.x = p.ox = p.tx = x; p.z = p.oz = p.tz = z; p.y = p.oy = p.vx = p.vy = p.vz = 0; this.set(p, 'run'); p.lane = 0; }
   practiceReset() {
-    this.phase = 'live'; this.pt = 0; this.whistled = false; this.shot = 24; this.t8 = 0; this.hold = false; this.restart = null; this.timeUp = false;
+    this.carry = this.fetch = -1; this.phase = 'live'; this.pt = 0; this.whistled = false; this.shot = 24; this.t8 = 0; this.hold = false; this.restart = null; this.timeUp = false;
     this.p.forEach((p) => this.place(p, p.team ? 8.2 : 5.5 + (p.id ? 3 : 0), p.team ? 0 : p.id ? (p.id % 2 ? 4.5 : -4.5) : 0));
     if (this.o.practice!.def) { this.ctrl = [0, 1]; const a = this.p[0], b = this.p[1]; this.place(a, -8.5, 0); this.place(b, -5, 0); this.give(b, true); } else this.give(this.p[0], true);
     this.front = true;
   }
+  /** 止まっているボールを持っている選手と、拾いに行く選手（どちらも -1 はいない） */ carry = -1; fetch = -1;
+  /** パスで振りかぶっているときの、投げる相手 */ wind: { to: number; lob: boolean; /** 投げるまでの時間 */ t: number } | null = null;
   /** 笛を吹いて止める */
   dead(title: string, note: string, team: TeamId | -1, r: Restart, wait = 1.9) {
     if (this.phase === 'dead' || this.phase === 'over') return;
     this.phase = 'dead'; this.pt = -wait; this.restart = r; this.ctl = false; this.whistled = true;
-    this.ball.shot = null; if (this.ball.st !== 'loose' && this.ball.st !== 'net') { this.ball.st = 'loose'; this.ball.owner = -1; this.ball.vx *= 0.3; this.ball.vz *= 0.3; }
+    const h = this.ball.st === 'held' && !this.o.practice ? this.p[this.ball.owner] : null; this.wind = null; this.carry = this.fetch = -1;
+    this.ball.shot = null; if (h && h.st !== 'fall' && h.y <= 0) { this.take(h); } else if (this.ball.st !== 'loose' && this.ball.st !== 'net') { this.ball.st = 'loose'; this.ball.owner = -1; this.ball.vx *= 0.3; this.ball.vz *= 0.3; }
     this.ev.push({ type: 'whistle' }); this.say(title, note, team);
   }
   /** 反則で相手ボール。線の外の、いちばん近い所から */
@@ -134,11 +139,12 @@ export class Match {
     if (r.type === 'ft') { this.phase = 'ft'; this.ftOf = r.n; this.ftn = 0; this.ftSetup(); return; }
     this.phase = 'inbound'; this.poss = r.team; this.ctl = false; this.front = false; this.t8 = 0; this.shot = r.shot; this.passer = -1; this.hold = true;
     const l = this.team(r.team), th = l.filter((p) => p !== l[0]).sort((a, b) => hyp(a.x - r.x, a.z - r.z) - hyp(b.x - r.x, b.z - r.z))[0];
-    this.thrower = th.id; this.ctrl[r.team] = th.id; this.ball.owner = -1; this.ball.reb = -1;
+    this.thrower = th.id; this.ctrl[r.team] = th.id; this.wind = null; this.fetch = -1; this.ball.owner = -1; this.ball.reb = -1;
     for (const p of this.p) { p.lane = 0; p.cut = 0; p.drive = 0; if (!['fall'].includes(p.st)) this.set(p, 'run'); }
     const d = l[0]; const o = opp(r.team); this.ctrl[o] = d.id < 5 ? 5 : 0;
   }
   endPeriod() {
+    if (this.ball.st === 'dead') this.ball.t = 0; this.carry = this.fetch = -1; this.wind = null;
     this.phase = 'break'; this.pt = 0; this.ctl = false; this.restart = null; this.ball.shot = null; this.ball.owner = -1; this.ball.st = 'loose'; this.whistled = true;
     if (this.q >= 4 && this.score[0] !== this.score[1]) this.phase = 'over';
   }
@@ -158,7 +164,9 @@ export class Match {
     const own = -this.dir[t] * this.R.hl;
     // NBA は自分の側の端の線から、FIBA は中央の線の延長から
     this.begin({ type: 'inbound', team: t, x: this.R.id === 'NBA' ? own : 0, z: this.R.id === 'NBA' ? 1.8 : -this.R.hw, shot: 24 });
-    for (const p of this.p) this.place(p, p.team === t ? own * (0.75 - (p.id % 5) * 0.22) : -own * (0.1 + (p.id % 5) * 0.12) + (p.id === this.thrower ? 0 : 0), ((p.id % 5) - 2) * 2.4);
+    for (const p of this.p) this.place(p, p.team === t ? own * (0.75 - (p.id % 5) * 0.22) : -own * (0.1 + (p.id % 5) * 0.12), ((p.id % 5) - 2) * 2.4);
+    // 投げ入れる選手は、ボールを持って線の近くから始める
+    const q = this.restart as Extract<Restart, { type: 'inbound' }> | null; if (q) { const th = this.p[this.thrower]; this.place(th, q.x * 0.88, q.z * 0.8); th.face = atan2(q.z - th.z, q.x - th.x); this.take(th); this.handAt(th); }
   }
 
   // ───────── 交代
@@ -227,17 +235,18 @@ export class Match {
     }
     if (was !== t || b.reb >= 0) { this.t8 = 0; this.front = false; for (const q of this.p) { q.lane = 0; q.drive = 0; q.cut = 0; q.think = 0.15; } }
     if (this.poss !== t || !this.ctl) { this.screen = [-1, -1]; const o = opp(t); if (this.team(o).length) this.ctrl[o] = this.nearest(p.x, p.z, o)!.id; }
-    this.poss = t; this.ctl = true; this.hold = false; this.ctrl[t] = p.id; this.t5 = 0; this.back = 0;
+    this.wind = null; this.poss = t; this.ctl = true; this.hold = false; this.ctrl[t] = p.id; this.t5 = 0; this.back = 0;
     Object.assign(b, { st: 'held', owner: p.id, dribble, used: false, phase: 0, last: t, reb: -1, shot: null, to: -1, vx: 0, vy: 0, vz: 0, tried: 0 });
     if (p.x * this.dir[t] > 0) this.front = true;
     p.think = 0.12 + this.rng.next() * 0.2;
   }
   loose(vx: number, vy: number, vz: number, last: TeamId) {
-    const b = this.ball; Object.assign(b, { st: 'loose', owner: -1, vx, vy, vz, last, shot: null, to: -1, t: 0 });
+    this.wind = null; const b = this.ball; Object.assign(b, { st: 'loose', owner: -1, vx, vy, vz, last, shot: null, to: -1, t: 0 });
   }
   /** パス */
-  pass(p: Player, to: Player, lob: boolean) {
+  pass(p: Player, to: Player, lob: boolean, go = false) {
     const b = this.ball; if (b.owner !== p.id) return;
+    if (!go) { if (!this.wind) { this.wind = { to: to.id, lob, t: this.phase === 'inbound' ? WIND : b.dribble ? 0.09 + clamp(1.2 - b.y, 0, 1) * 0.08 : 0.06 }; b.dribble = false; b.used = true; this.set(p, 'pass', 0.5); } return; } // 両手に収め、振りかぶってから投げる
     const thrown = this.phase === 'inbound', d = hyp(to.x - p.x, to.z - p.z);
     this.handAt(p); this.set(p, 'pass', 0.3); p.face = atan2(to.z - p.z, to.x - p.x);
     b.dur = lob ? 0.5 + d * 0.055 : 0.1 + d / (12.5 + this.rt(p, 'pas') * 0.04);
@@ -358,7 +367,7 @@ export class Match {
     [[2.2, 1], [2.2, -1], [4.3, 1]].forEach(([u, g], i) => d[i] && lane(d[i], u, g)); [[3.25, 1], [3.25, -1]].forEach(([u, g], i) => a[i] && lane(a[i], u, g));
     d.slice(3).concat(a.slice(2)).forEach((p, i) => { this.place(p, s * (R.hl - R.rim - R.arc - 1), [-3, -1, 1, 3][i]); p.face = sh.face; });
     if (d[0]) this.ctrl[opp(t)] = d[0].id;
-    Object.assign(this.ball, { st: 'held', owner: sh.id, dribble: false, used: true, shot: null, reb: -1, last: t }); sh.think = 0; sh.aim = 0;
+    this.carry = this.fetch = -1; Object.assign(this.ball, { st: 'held', owner: sh.id, dribble: false, used: true, shot: null, reb: -1, last: t }); sh.think = 0; sh.aim = 0;
   }
   private stepFt(pad: Pad | null, prev: Pad) {
     const r = this.restart as Extract<Restart, { type: 'ft' }>, sh = this.p[r.shooter], b = this.ball;
@@ -403,10 +412,10 @@ export class Match {
     if (this.phase === 'over' || this.phase === 'break') { for (const p of this.p) { this.body(p, 0, 0, 0); } this.flight(); return; }
     if (this.phase === 'tip') this.stepTip(pads);
     else if (this.phase === 'dead') { if (this.pt >= 0 && b.st !== 'shot') this.begin(this.restart!); }
-    if (this.phase === 'ft') { const t = (this.restart as { team: TeamId }).team; if (this.ftWait > 0) { this.ftWait -= DT; if (this.ftWait <= 0) this.ftSetup(); } else this.stepFt(this.human(t) ? pads[t] : null, this.prev[t]); }
+    if (this.phase === 'ft') { const t = (this.restart as { team: TeamId }).team; if (this.ftWait > 0) { this.ftWait -= DT; if (this.ftWait < 0.55 && this.carry < 0 && this.ball.st !== 'pass') this.toss(-1, this.p[(this.restart as { shooter: number }).shooter]); if (this.ftWait <= 0) this.ftSetup(); } else this.stepFt(this.human(t) ? pads[t] : null, this.prev[t]); }
     if (this.phase === 'inbound') this.stepInbound();
     for (const t of [0, 1] as TeamId[]) if (this.human(t) && pads[t]) this.user(t, pads[t]!, this.prev[t]);
-    think(this, pads);
+    think(this, pads); this.mind();
     for (const p of this.p) this.act(p, this.isUser(p) ? pads[p.team] : null);
     this.collide();
     this.flight();
@@ -434,16 +443,42 @@ export class Match {
     if (b.owner !== th.id) {
       th.tx = sx; th.tz = sz; th.dash = true;
       const ready = hyp(th.x - sx, th.z - sz) < 0.35, settle = r.run ? 0.35 : 1.5;
-      if (b.st === 'net' && this.pt < 0.5) return;
-      if (this.pt > 0.35) { b.st = 'dead'; b.vx = b.vy = b.vz = 0; const k = Math.min(1, 6 * DT); b.x += (sx - b.x) * k; b.z += (sz - b.z) * k; b.y += (1.1 - b.y) * k; }
-      if ((ready && this.pt > settle) || this.pt > 4) {
+      if ((ready && this.pt > settle && this.carry === th.id) || this.pt > 5) {
         if (!ready) this.place(th, sx, sz);
+        this.carry = this.fetch = -1;
         b.st = 'held'; b.owner = th.id; b.dribble = false; b.used = true; b.last = r.team; b.shot = null; b.reb = -1; this.t5 = 0; th.face = end ? (r.x > 0 ? Math.PI : 0) : r.z > 0 ? -Math.PI / 2 : Math.PI / 2; this.ctrl[r.team] = th.id; th.think = 0.35 + this.rng.next() * 0.5;
       }
       return;
     }
     th.tx = sx; th.tz = sz; this.t5 += DT;
+    if (this.wind) return;
     if (this.t5 > 5) this.turnover(th, '5秒バイオレーション', 'スローインの時間切れ');
+  }
+
+  /** 止まっているボールを選手が持つ */
+  private take(p: Player) { this.carry = p.id; this.fetch = -1; Object.assign(this.ball, { st: 'dead', owner: -1, dribble: false, vx: 0, vy: 0, vz: 0, to: -1 }); }
+  /** 止まっている間に、ボールを投げて渡す。from が -1 なら、いまある所から */
+  private toss(from: number, to: Player) {
+    const b = this.ball; if (from >= 0) { const q = this.p[from]; this.handAt(q); this.set(q, 'pass', 0.3); q.face = atan2(to.z - q.z, to.x - q.x); }
+    const d = hyp(to.x - b.x, to.z - b.z); this.carry = this.fetch = -1; Object.assign(b, { st: 'pass', owner: -1, from, to: to.id, t: 0, dur: 0.24 + d * 0.05, lob: true, vx: b.x, vy: b.y, vz: b.z });
+  }
+  /** 止まっているボールを、だれかが拾って、投げ入れる選手へ渡す */
+  private mind() {
+    const b = this.ball, r = this.restart; if ((this.phase !== 'dead' && this.phase !== 'inbound') || !r || r.type !== 'inbound' || this.o.practice || b.owner >= 0 || b.st === 'pass' || b.st === 'shot') return;
+    const th = this.phase === 'inbound' ? this.p[this.thrower] : null, far = (p: Player) => hyp(b.x - p.x, b.z - p.z);
+    if (this.carry >= 0) {
+      const c = this.p[this.carry]; if (!th || c === th) return;
+      c.tx = c.x; c.tz = c.z; if (this.pt > 0.3) { this.toss(c.id, th); this.ev.push({ type: 'pass' }); }
+      return;
+    }
+    if (this.phase === 'dead' && this.pt < -1.5) return;
+    if (th && (r.run || far(th) < 5)) this.fetch = th.id;
+    else if (this.fetch < 0 || this.p[this.fetch].st === 'fall' || (th && this.isUser(this.p[this.fetch]))) {
+      const l = this.p.filter((p) => p.st !== 'fall' && !(th && this.isUser(p) && p !== th)).sort((p, q) => far(p) - far(q)); this.fetch = l[0]?.id ?? -1;
+    }
+    const f = this.p[this.fetch]; if (!f) return;
+    f.tx = b.x + b.vx * 0.25; f.tz = b.z + b.vz * 0.25; f.dash = far(f) > 1.5;
+    if (far(f) < 0.62 && b.y < this.reach(f) * 0.8 && f.y <= 0 && !['fall', 'stagger'].includes(f.st)) { this.take(f); if (f !== th) f.think = 0; }
   }
 
   /** 人の操作 */
@@ -454,6 +489,7 @@ export class Match {
     this.idle[t] = m > 0.15 ? 0 : this.idle[t] + DT;
     if (this.phase === 'ft' || this.phase === 'dead' || this.phase === 'tip') return;
     if (b.owner === p.id) {
+      if (this.wind) return;
       if (hit('pass') || hit('lob')) { if (!SHOOT.includes(p.st) || (p.st === 'jumper' && !p.aim)) { const to = this.target(p, d); if (to) this.pass(p, to, hit('lob')); } }
       else if (this.phase === 'live') {
         if (hit('shoot')) this.shoot(p);
@@ -513,6 +549,7 @@ export class Match {
   /** 選手1人の動作と移動 */
   private act(p: Player, pad: Pad | null) {
     const b = this.ball, own = b.owner === p.id; p.t += DT; p.cool = Math.max(0, p.cool - DT);
+    if (this.wind && own) { const w = this.wind; if (p.st !== 'pass') this.wind = null; else if (p.t >= w.t) { this.wind = null; this.pass(p, this.p[w.to], w.lob, true); } }
     let wx = 0, wz = 0, top = 0, dash = false; const spd = (4.35 + this.rt(p, 'spd') * 0.0125) * (0.84 + 0.16 * p.stamina), sprint = 1.32;
     const auto = !pad || (!own && this.idle[p.team] > 0.3 && !(this.poss === p.team && this.ctl)) || this.phase === 'inbound' && this.thrower === p.id && !own || this.phase === 'dead';
     if (auto) { const dx = p.tx - p.x, dz = p.tz - p.z, l = hyp(dx, dz); if (l > 0.12) { const k = Math.min(1, l * 1.6); wx = (dx / l) * k; wz = (dz / l) * k; dash = p.dash && l > 1; } }
@@ -568,7 +605,13 @@ export class Match {
     else if (own && this.phase === 'live' && sp < 1) f = atan2(-p.z, this.rimX(p.team) - p.x);
     else if (o && o.team !== p.team && hyp(o.x - p.x, o.z - p.z) < 5 && this.phase === 'live') f = atan2(o.z - p.z, o.x - p.x);
     else if (sp > 0.7) f = atan2(p.vz, p.vx); else if (this.phase !== 'ft' && this.phase !== 'tip') f = atan2(b.z - p.z, b.x - p.x);
-    p.face += angDiff(f, p.face) * Math.min(1, 11 * DT);
+    let turn = 11; if (p.st === 'pass' && !own) f = p.face; // 投げた方を向いたまま
+    if (this.wind && own) { const q = this.p[this.wind.to]; f = atan2(q.z - p.z, q.x - p.x); turn = 20; }
+    else if (b.st === 'pass' && b.to === p.id && b.dur - b.t < 0.45) { // 受ける前に、飛んでくる方へ体を向ける。走りながらなら、横を向くくらいまで
+      const a = atan2(b.vz - p.z, b.vx - p.x); f = sp > 2.2 ? atan2(p.vz, p.vx) + clamp(angDiff(a, atan2(p.vz, p.vx)), -1.3, 1.3) : a; turn = 16;
+    } else if (this.phase === 'inbound' && p.id === this.thrower && !this.wind && (own || (this.carry === p.id && hyp(p.tx - p.x, p.tz - p.z) < 0.9))) { f = atan2(-p.z * 0.6, p.x * (Math.abs(p.x) > this.R.hl ? 0.5 : 0.9) - p.x); turn = 12; // 線の外では、コートの方を向く
+    } else if (this.carry === p.id && this.phase === 'inbound' && p.id !== this.thrower) { const q = this.p[this.thrower]; f = atan2(q.z - p.z, q.x - p.x); turn = 18; }
+    p.face += angDiff(f, p.face) * Math.min(1, turn * DT);
   }
   private body(p: Player, vx: number, vz: number, acc: number) {
     const dx = vx - p.vx, dz = vz - p.vz, l = hyp(dx, dz), a = acc * DT; if (l > a) { p.vx += (dx / l) * a; p.vz += (dz / l) * a; } else { p.vx = vx; p.vz = vz; }
@@ -577,7 +620,7 @@ export class Match {
     this.edge(p);
   }
   private edge(p: Player) {
-    const R = this.R, own = this.ball.owner === p.id && this.phase === 'live', out = this.phase === 'inbound' && p.id === this.thrower ? 0.6 : own ? -0.12 : 0.5;
+    const R = this.R, own = this.ball.owner === p.id && this.phase === 'live', out = p.id === this.fetch || p.id === this.carry ? 2.2 : this.phase === 'inbound' && p.id === this.thrower ? 0.6 : own ? -0.12 : 0.5;
     const x = clamp(p.x, -R.hl - out, R.hl + out), z = clamp(p.z, -R.hw - out, R.hw + out);
     if (own && (x !== p.x || z !== p.z) && !SHOOT.includes(p.st)) { this.line += DT; if (this.line > 0.45 && this.isUser(p)) { this.line = 0; this.turnover(p, 'アウト・オブ・バウンズ', p.info.name); } }
     p.x = x; p.z = z;
@@ -608,7 +651,11 @@ export class Match {
     else if (p.st === 'layup') { const u = clamp(p.t / p.dur / 0.6, 0, 1); fw = 0.4; y = (1.15 + 1.25 * u * u) * h; sd = 0.16; }
     else if (p.st === 'dunk') { const u = clamp(p.t / p.dur / 0.85, 0, 1); const k = Math.min(1, u * 1.5); fw = 0.2 + 0.14 * u; y = 1.1 * h * (1 - k) + palm(p) * k; sd = 0.1; }
     else if (p.st === 'fake') { const u = sin(Math.PI * clamp(p.t / p.dur, 0, 1)); y = (1.18 + 0.75 * u) * h; fw = 0.32; }
-    else if (this.phase === 'inbound') { y = 1.75 * h; }
+    else if (this.phase === 'inbound' && b.owner === p.id) { // 胸の上に構え、頭の上まで引いてから、前へ押し出す
+      const k = clamp(this.t5 / 0.25, 0, 1); y = (1.18 + 0.27 * k) * h;
+      if (this.wind) { const u = clamp(p.t / this.wind.t, 0, 1), a = Math.min(1, u / 0.55), c = clamp((u - 0.55) / 0.45, 0, 1); y += ((2.2 + (2.02 - 2.2) * c) * h - y) * a; fw = 0.36 - 0.28 * a + 0.44 * c; }
+    }
+    else if (p.st === 'pass' && this.wind) { fw = 0.36 + 0.14 * clamp(p.t / this.wind.t, 0, 1); y = 1.2 * h; }
     else if (b.dribble) {
       const mv = p.st === 'move', bounce = Math.abs(cos(b.phase * Math.PI)); fw = 0.34 + hyp(p.vx, p.vz) * 0.05; sd = mv ? 0.38 * (2 * clamp(p.t / p.dur, 0, 1) - 1) : 0.36; y = BALL_R + bounce * (mv ? 0.5 : 0.84) * h;
     }
@@ -621,8 +668,8 @@ export class Match {
       const p = this.p[b.owner]; if (b.dribble) { const a = b.phase; b.phase += DT * (2.1 + hyp(p.vx, p.vz) * 0.13 + (p.st === 'move' ? 1.4 : 0)); if (Math.floor(a + 0.5) !== Math.floor(b.phase + 0.5)) this.ev.push({ type: 'dribble', v: hyp(p.vx, p.vz) }); }
       this.handAt(p); return;
     }
-    if (b.st === 'dead') return;
-    if (b.st === 'pass') { this.passFly(); return; }
+    if (b.st === 'dead') { if (this.carry >= 0) this.handAt(this.p[this.carry]); return; }
+    if (b.st === 'pass') { if (this.phase === 'live') this.passFly(); else this.tossFly(); return; }
     if (b.st === 'shot') {
       const s = b.shot!; b.vy -= G * DT; b.x += b.vx * DT; b.y += b.vy * DT; b.z += b.vz * DT;
       if (!s.ft && s.foul < 0 && s.kind !== 'dunk') for (const e of this.p) if (e.st === 'block' && e.y > 0.08 && !(b.tried & (1 << e.id))) {
@@ -640,6 +687,9 @@ export class Match {
     const bx = this.R.hl - 1.22 - BALL_R; // 板
     if (Math.abs(b.x) > bx && Math.abs(b.ox) <= bx && Math.abs(b.z) < 0.9 && b.y > 2.9 && b.y < 4) { b.vx = -b.vx * 0.55; b.x = (b.x > 0 ? 1 : -1) * bx; this.ev.push({ type: 'board' }); }
     if (b.y < BALL_R) { b.y = BALL_R; if (b.vy < -0.9) this.ev.push({ type: 'dribble', v: -b.vy }); b.vy = b.vy < -0.9 ? -b.vy * 0.68 : 0; b.vx *= 0.86; b.vz *= 0.86; }
+    if (this.phase !== 'live') { // 止まっている間は、客席の手前で跳ね返す
+      const ex = this.R.hl + 2, ez = this.R.hw + 1.7; if (Math.abs(b.x) > ex) { b.x = b.x > 0 ? ex : -ex; b.vx *= -0.4; } if (Math.abs(b.z) > ez) { b.z = b.z > 0 ? ez : -ez; b.vz *= -0.4; }
+    }
     if (this.phase === 'live' && b.st === 'net' && b.t > 0.3) { if (this.o.practice) { this.shot = 24; b.st = 'loose'; b.reb = -1; this.poss = 0; } else if (this.timeUp) this.endPeriod(); else this.madeInbound(this.dir[0] * b.x > 0 ? 0 : 1); return; }
     if (this.phase !== 'live' || b.st !== 'loose') return;
     this.grab();
@@ -673,10 +723,17 @@ export class Match {
     if (!this.ctl || this.poss !== best.team) this.ev.push({ type: 'catch' });
     this.ftLoose = false; this.give(best); this.check(best);
   }
+  /** 受け手の手が待つ所 */
+  private mitt(p: Player) { return { x: p.x + cos(p.face) * 0.36, y: p.y + 1.18 * (this.reach(p) / 2.6), z: p.z + sin(p.face) * 0.36 }; }
+  private tossFly() {
+    const b = this.ball, to = this.p[b.to], u = clamp(b.t / b.dur, 0, 1), g = this.mitt(to);
+    b.x = b.vx + (g.x - b.vx) * u; b.z = b.vz + (g.z - b.vz) * u; b.y = b.vy + (g.y - b.vy) * u + 4 * (0.1 + b.dur * 0.5) * u * (1 - u);
+    if (u >= 1) this.take(to);
+  }
   private passFly() {
-    const b = this.ball, to = this.p[b.to], u = clamp(b.t / b.dur, 0, 1), hy = this.reach(to) * 0.55 + to.y;
+    const b = this.ball, to = this.p[b.to], u = clamp(b.t / b.dur, 0, 1), g = this.mitt(to), hy = g.y;
     const h = b.lob ? 1.5 + b.dur * 0.7 : 0.08, px = b.x, pz = b.z;
-    b.x = b.vx + (to.x + to.vx * 0.05 - b.vx) * u; b.z = b.vz + (to.z + to.vz * 0.05 - b.vz) * u; b.y = b.vy + (hy - b.vy) * u + 4 * h * u * (1 - u);
+    b.x = b.vx + (g.x - b.vx) * u; b.z = b.vz + (g.z - b.vz) * u; b.y = b.vy + (hy - b.vy) * u + 4 * h * u * (1 - u);
     if (b.t > 0.05) for (const e of this.p) if (e.team !== this.poss && !(b.tried & (1 << e.id)) && !['stagger', 'fall'].includes(e.st)) {
       const d = hyp(e.x - b.x, e.z - b.z); if (d > 0.6 || b.y > this.reach(e) + e.y) continue;
       b.tried |= 1 << e.id;

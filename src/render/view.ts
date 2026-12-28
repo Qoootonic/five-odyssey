@@ -59,13 +59,18 @@ export class View {
     if (key === this.clockKey || !this.arena) return; this.clockKey = key;
     this.arena.group.traverse((o) => { if (o.name !== 'clock') return; const t = ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).map as THREE.CanvasTexture, g = (t.image as HTMLCanvasElement).getContext('2d')!; g.fillStyle = '#0a0a0c'; g.fillRect(0, 0, 128, 96); g.fillStyle = '#ff4a2a'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 62px Arial,sans-serif'; g.fillText(s, 64, 58); g.fillStyle = '#ffd23a'; g.font = '900 24px Arial,sans-serif'; const c = Math.ceil(m.clock); g.fillText(`${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`, 64, 15); t.needsUpdate = true; });
   }
+  private glide = { m: null as Match | null, key: '', off: new THREE.Vector3(), t: 0, dur: 0.1, at: [0, 0, 0], last: [0, 0, 0] };
   render(alpha: number, dt: number) {
     const show = this.show, m = show ? show.clip.m : this.match; if (!m || !this.arena) return; if (show) alpha = show.k;
     this.time += dt; this.cheer = Math.max(0, this.cheer - dt * 0.28); const lift = show ? 0.7 : m.phase === 'over' ? 0.9 : Math.max(this.cheer, 0.07); this.crowd += (lift - this.crowd) * Math.min(1, dt * 4); crowdMotion.time.value = this.time * 2; crowdMotion.wave.value = this.level === 'low' ? 0 : this.crowd;
-    const b = m.ball, bx = b.ox + (b.x - b.ox) * alpha, by = b.oy + (b.y - b.oy) * alpha, bz = b.oz + (b.z - b.oz) * alpha, mx = bx - this.ball.position.x, mz = bz - this.ball.position.z, d = hyp(mx, mz);
-    // ドリブルは、遠くからでも弾んで見えるように少し高く描き、床に近いほど影を濃くする
-    const drib = b.st === 'held' && b.dribble, vy = drib ? BALL_R + (by - BALL_R) * 1.15 : by;
-    this.ball.position.set(bx, vy, bz); if (b.st !== 'held' && d > 0.001 && d < 2) this.ball.rotateOnWorldAxis(new THREE.Vector3(-mz / d, 0, mx / d), Math.min(0.5, d / BALL_R / 3)); else if (b.dribble) this.ball.rotateX(dt * 3);
+    const b = m.ball, bl = this.glide, key = `${b.st}${b.owner}${b.dribble}${m.carry}${b.owner >= 0 ? `${m.p[b.owner]?.st}${m.p[b.owner]?.side}` : ''}`, own = m.p[b.owner >= 0 ? b.owner : m.carry], fresh = bl.last[0] !== b.ox || bl.last[1] !== b.oy || bl.last[2] !== b.oz, was = this.ball.position, drib = b.st === 'held' && b.dribble;
+    // 持ち手や動きが替わったコマは、間を埋めずに新しい場所を使い、見た目のずれを短い間に消す（手から手へ、ボールが飛び移らない）
+    const cut = bl.m !== m, turn = key !== bl.key || (fresh && !!own && Math.hypot(b.x - b.ox - own.x + own.ox, b.y - b.oy - own.y + own.oy, b.z - b.oz - own.z + own.oz) > 0.22); bl.last = [b.ox, b.oy, b.oz]; if (turn) bl.at = [b.ox, b.oy, b.oz]; bl.m = m; bl.key = key; const a = bl.at[0] === b.ox && bl.at[1] === b.oy && bl.at[2] === b.oz ? 1 : alpha;
+    const ux = b.ox + (b.x - b.ox) * a, uy = b.oy + (b.y - b.oy) * a, uz = b.oz + (b.z - b.oz) * a, high = drib ? BALL_R + (uy - BALL_R) * 1.15 : uy; // ドリブルは、遠くからでも弾んで見えるように少し高く描く
+    if (turn) { bl.off.set(was.x - ux, was.y - high, was.z - uz); const l = bl.off.length(); bl.t = 0; bl.dur = b.st === 'pass' || b.st === 'shot' ? 0.09 : 0.11 + Math.min(0.13, l * 0.12); if (cut || l > 2.2) bl.off.set(0, 0, 0); } else bl.t += dt;
+    const g = Math.max(0, 1 - bl.t / bl.dur), gk = g * g * (3 - 2 * g), bx = ux + bl.off.x * gk, by = high + bl.off.y * gk, bz = uz + bl.off.z * gk, mx = bx - was.x, mz = bz - was.z, d = hyp(mx, mz);
+    // 床に近いほど影を濃くする
+    this.ball.position.set(bx, Math.max(BALL_R, by), bz); if (b.st !== 'held' && d > 0.001 && d < 2) this.ball.rotateOnWorldAxis(new THREE.Vector3(-mz / d, 0, mx / d), Math.min(0.5, d / BALL_R / 3)); else if (b.dribble) this.ball.rotateX(dt * 3);
     this.players.update(m, alpha, dt, this.time, this.ball.position);
     this.blob.position.x = bx; this.blob.position.z = bz; this.blob.scale.setScalar(drib ? 1.3 - Math.min(0.45, by * 0.45) : 1 + by * 0.16); (this.blob.material as THREE.MeshBasicMaterial).opacity = drib ? 0.8 / (1 + Math.max(0, by - BALL_R) * 1.9) : 0.45 / (1 + by * 0.35);
     // こぼれ球の落ちる所
