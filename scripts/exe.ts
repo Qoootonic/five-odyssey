@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { crc32, deflateRawSync } from 'node:zlib';
 
@@ -20,5 +21,7 @@ export function makeExe(dist: string, base: string) {
   const files = readdirSync(dist, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
     .map((f) => `${f.parentPath}/${f.name}`.replaceAll('\\', '/').slice(dist.length + 1)).filter((f) => f !== 'sw.js' && !f.startsWith('download/')).sort();
   mkdirSync(`${dist}/download`, { recursive: true });
-  writeFileSync(`${dist}/download/FiveOdyssey.exe`, Buffer.concat([readFileSync(base), zip(files.map((f) => [f, readFileSync(`${dist}/${f}`)]))]));
+  const exe = Buffer.concat([readFileSync(base), zip(files.map((f) => [f, readFileSync(`${dist}/${f}`)]))]);
+  writeFileSync(`${dist}/download/FiveOdyssey.exe`, exe);
+  writeFileSync(`${dist}/download/version.json`, JSON.stringify({ sha256: createHash('sha256').update(exe).digest('hex') })); // EXE が自分と比べて、新しければ取り込む
 }

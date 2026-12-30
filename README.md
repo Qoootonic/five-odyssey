@@ -125,13 +125,17 @@ Node.js 22.18 以上と、WebGL 2 が使えるブラウザ（iPhoneは iOS 16.4 
 タイトル画面の［Windows版をダウンロード］から、EXEファイルをダウンロードできます。Windows 10・11（64ビット）用で、インストールはいりません。
 
 - **ネットにつながるとき**：公開版を開くので、いつも最新です。オンライン対戦もできます
+- **自動アップデート**：ゲームを公開し直すと、次のように自動で新しくなります
+  - ゲームは、開いたときに最新になります。開いたままでも、タイトル画面にいる間に10分おきに確かめて読み直します
+  - EXEファイルも、開いた少し後（開いたままなら3時間ごと）に公開版と比べ、違えば取り込んで入れ替えます。使われるのは次に開いたときからです
+  - 書き込めない場所（`Program Files` など）に置いたEXEは入れ替えられませんが、ゲームは最新になります
 - **つながらないとき**：前に開いた版か、EXEの中に入っているゲームで、1人用を遊べます
 - F11キー（またはAlt＋Enter）で全画面になります
 - 記録は、ブラウザ版とは別の場所（`%LOCALAPPDATA%\FiveOdyssey`）に残ります。「記録の控え」で移せます
 - 作り手の証明書を付けていないので、初めて開くときに「WindowsによってPCが保護されました」と出ることがあります。「詳細情報」→「実行」で開けます
 - 画面の表示には、Windowsに入っている WebView2 を使います。入っていないパソコンでは、入れ方の案内が出ます
 
-`windows/main.go` が窓のプログラムで、先に作った土台の `windows/FiveOdyssey-base.exe` をGitに入れてあります。`npm run build` のときに、その後ろへゲーム一式を付けて `dist/download/FiveOdyssey.exe` を作ります（`scripts/exe.ts`）。土台を作り直すときは、`windows/` で次を実行します（Go 1.27.5）。
+`windows/main.go` が窓のプログラムで、先に作った土台の `windows/FiveOdyssey-base.exe` をGitに入れてあります。`npm run build` のときに、その後ろへゲーム一式を付けて `dist/download/FiveOdyssey.exe` と、比べるための `version.json` を作ります（`scripts/exe.ts`）。土台を作り直すときは、`windows/` で次を実行します（Go 1.27.5）。
 
 ```
 go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64

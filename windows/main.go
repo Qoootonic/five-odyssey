@@ -1,7 +1,7 @@
 //go:build windows
 
 // ファイブ・オデッセイの Windows 版。ゲームの画面を、Windows に入っている WebView2 の窓に出す。
-// ネットにつながるときは公開版を開くので、いつも新しい。つながらないときは、前に保存された版か、
+// ネットにつながるときは公開版を開くので、いつも新しい（EXE も update.go が自動で新しくする）。つながらないときは、前に保存された版か、
 // この EXE の後ろに付いているゲーム一式（scripts/exe.ts が付ける zip）で遊べる。
 package main
 
@@ -30,6 +30,7 @@ const (
 	wmDestroy, wmMove, wmSize, wmSetFocus, wmClose, wmTimer, wmMoving, wmDpiChanged = 0x2, 0x3, 0x5, 0x7, 0x10, 0x113, 0x216, 0x2E0
 
 	timerQuit, timerSlow = 1, 2
+	wmUpdated            = 0x8001 // 新しい EXE に入れ替わった
 )
 
 var (
@@ -139,11 +140,13 @@ func main() {
 	web.Hide()
 	call("SetTimer", hwnd, timerSlow, 10000, 0)
 	web.Navigate(home)
+	go keepUpdated(data, func() { call("PostMessageW", hwnd, wmUpdated, 0, 0) })
 	var m message
 	for int32(call("GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0)) > 0 {
 		call("TranslateMessage", uintptr(unsafe.Pointer(&m)))
 		call("DispatchMessageW", uintptr(unsafe.Pointer(&m)))
 	}
+	swapping.Lock()
 }
 
 func show() {
@@ -283,6 +286,11 @@ func proc(h, m, wp, lp uintptr) uintptr {
 	case wmDpiChanged:
 		r := *(**rect)(unsafe.Pointer(&lp))
 		call("SetWindowPos", h, 0, uintptr(r.l), uintptr(r.t), uintptr(r.r-r.l), uintptr(r.b-r.t), 0x14)
+		return 0
+	case wmUpdated:
+		if loaded {
+			web.Eval("window.fiveUpdated=true;window.dispatchEvent(new Event('five-updated'))")
+		}
 		return 0
 	case wmClose:
 		// 途中の試合を保存する間を取ってから閉じる

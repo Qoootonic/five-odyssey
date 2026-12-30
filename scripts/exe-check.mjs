@@ -1,6 +1,8 @@
 // Windows の上で、できた EXE を実際に動かして確かめる（.github/workflows/windows.yml から使う）
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -15,8 +17,8 @@ const shot = (n) => ps(`Add-Type -A System.Windows.Forms,System.Drawing; $b=[Win
 /** 画面の写真の色の数。真っ黒や一色なら少ない */
 const colors = (n) => +ps(`Add-Type -A System.Drawing; $i=[Drawing.Bitmap]::FromFile("$pwd\\shots\\${n}.png"); $s=@{}; for($x=120;$x -lt 1000;$x+=11){for($y=180;$y -lt 700;$y+=11){$c=$i.GetPixel($x,$y); $s["$($c.R -shr 3),$($c.G -shr 3),$($c.B -shr 3)"]=1}}; $s.Count`);
 let port = 9300;
-async function open(data, args = '') {
-  const p = spawn(exe, [], { env: { ...process.env, LOCALAPPDATA: data, FIVE_ODYSSEY_ARGS: `--remote-debugging-port=${++port} ${args}` } }), at = Date.now(); let log = ''; for (const o of [p.stdout, p.stderr]) o.on('data', (d) => { log += d; });
+async function open(data, args = '', file = exe, from = 'http://127.0.0.1:1/') {
+  const p = spawn(file, [], { env: { ...process.env, LOCALAPPDATA: data, FIVE_ODYSSEY_UPDATE: from, FIVE_ODYSSEY_ARGS: `--remote-debugging-port=${++port} ${args}` } }), at = Date.now(); let log = ''; for (const o of [p.stdout, p.stderr]) o.on('data', (d) => { log += d; });
   const done = new Promise((r) => p.on('exit', (c) => r(c)));
   for (;;) {
     try {
@@ -49,6 +51,13 @@ try {
   const js = await g.page.evaluate(() => document.querySelector('script[src]').src), pub = /assets\/index[^"]*\.js/.exec(await (await fetch('https://five-odyssey.qoootonic.workers.dev/')).text())[0];
   must(js.endsWith(pub), `ネットにつながるときは公開版が開く（${pub}）`); shot('online'); await wait(6000); await g.close();
   g = await open(a, OFF); must((await g.page.evaluate(() => document.querySelector('script[src]').src)).endsWith(pub), '一度つないだ後は、ネットなしでも前に開いた最新の版で動く'); await g.close();
+  // 自動アップデート：後ろに1文字足した「新しい版」を、このパソコンの中から配る
+  const sha = (b) => createHash('sha256').update(b).digest('hex'), now = readFileSync(exe), next = Buffer.concat([now, Buffer.from('\0')]); next.writeUInt16LE(1, now.length - 2); // zip の終わりの注釈として足す
+  let said = sha(Buffer.from('ちがう')), asked = 0; const srv = createServer((q, s) => { if (q.url.endsWith('version.json')) s.end(JSON.stringify({ sha256: said })); else { asked++; s.end(next); } }); await new Promise((r) => srv.listen(0, '127.0.0.1', r)); srv.unref();
+  const from = `http://127.0.0.1:${srv.address().port}/`, u = dir(), mine = `${dir()}\\ファイブ (1).exe`; copyFileSync(exe, mine); const cur = () => (existsSync(mine) ? sha(readFileSync(mine)) : 'ない'), until = async (f) => { for (let i = 0; i < 60 && !f(); i++) await wait(250); return f(); };
+  g = await open(u, OFF, mine, from); await until(() => asked > 0); await wait(1500); must(asked === 1 && cur() === sha(now) && !existsSync(`${mine}.new`), '中身が合わないファイルは取り込まない'); await g.close();
+  said = sha(next); g = await open(u, OFF, mine, from); must(await until(() => cur() === said), '新しいEXEに自動で入れ替わる'); await wait(500); must(await g.page.evaluate(() => window.fiveUpdated === true), '入れ替わったことが画面に伝わる'); await g.close();
+  asked = 0; g = await open(u, OFF, mine, from); await wait(7000); must(asked === 0 && cur() === said && !existsSync(`${mine}.old`) && !existsSync(`${u}\\FiveOdyssey\\old`), '新しいEXEで開き、同じ版は取り直さず、古いEXEも片付く'); await g.close();
 } catch (e) { console.log(`::error::${String(e.message).replace(/\n/g, ' ').slice(0, 600)}`); process.exitCode = 1; }
 console.log(`::notice::${notes.join(' ／ ')}`);
 process.exit();
