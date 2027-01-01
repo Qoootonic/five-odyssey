@@ -14,7 +14,8 @@ import { loadBody } from './render/body.ts';
 import { QualityCtl } from './render/quality.ts';
 import { Recorder, ReplayPlayer, type Clip } from './render/replay.ts';
 import { View } from './render/view.ts';
-import { DEFAULT_POS, saveSettings, settings, type SkillId } from './settings.ts';
+import { DEFAULT_POS, isTimeWord, saveSettings, settings, type SkillId } from './settings.ts';
+import { MINS } from './net/opts.ts';
 import { alive, day, finish, inPool, newComp, nextGame, POOLS, report, result, skip, type Best, type Comp, type CompKind, type PoolId } from './modes/comp.ts';
 import { reportGame, type Club } from './modes/club.ts';
 import { Drill, DRILLS, type Act, type DrillDef } from './modes/drill.ts';
@@ -50,8 +51,9 @@ let own: OwnData | null = null, roster = TEAMS;
 async function useOwn(d: OwnData | null) { own = d; const l = d && settings.real ? applyOwn(TEAMS, d) : TEAMS; await loadLogos(l); roster = l; }
 const team = (id: string) => roster.find((t) => t.id === id) ?? roster[0], any = () => roster[Math.floor(Math.random() * roster.length)];
 interface Pick { me: string; you: string; min: number; rule: RuleId; host: 'me' | 'you'; kits: [0 | 1, 0 | 1] }
-const PK = 'five-odyssey:pick', pick: Pick = { me: 'lal', you: 'bos', min: 3, rule: 'NBA', host: 'you', kits: [0, 0] };
+const PK = 'five-odyssey:pick', pick: Pick = { me: 'lal', you: 'bos', min: 1, rule: 'NBA', host: 'you', kits: [0, 0] };
 try { Object.assign(pick, JSON.parse(localStorage.getItem(PK) ?? '{}')); } catch { /* 初期値で続行 */ }
+if (!settings.longer) pick.min = 1;
 if (!TEAMS.some((t) => t.id === pick.me)) pick.me = TEAMS[0].id; if (!TEAMS.some((t) => t.id === pick.you) || pick.you === pick.me) pick.you = TEAMS.find((t) => t.id !== pick.me)!.id;
 const keep = () => { try { localStorage.setItem(PK, JSON.stringify(pick)); } catch { /* 保存なしで続行 */ } };
 const host = () => team(pick.host === 'me' ? pick.me : pick.you);
@@ -107,7 +109,7 @@ function setup() {
   };
   const re = (f: () => void) => { f(); keep(); setup(); }, court = courtOf(host());
   ui.show(`<section class="screen setup bsetup"><h2>エキシビション</h2><div class="versus2">${side('me', a, 0)}<b class="vsx">VS</b>${side('you', b, 1)}</div>
-    <div class="row opts">${choice(h, 'skill', '強さ', settings.skill, SKILLS, (v) => re(() => { settings.skill = v; saveSettings(); }))}${choice(h, 'min', '1クォーター', String(pick.min), [['1', '1分'], ['3', '3分'], ['5', '5分'], ['10', '10分'], ['12', '12分']], (v) => re(() => { pick.min = +v; }))}
+    <div class="row opts">${choice(h, 'skill', '強さ', settings.skill, SKILLS, (v) => re(() => { settings.skill = v; saveSettings(); }))}${minRow(h, pick.min, MINS, (v) => re(() => { pick.min = v; }), setup)}
     ${mixed ? choice(h, 'rule', 'ルール', pick.rule, [['NBA', 'NBA'], ['FIBA', '国際（FIBA）']], (v) => re(() => { pick.rule = v; })) : `<div class="row"><span class="lab">ルール</span><b>${pick.rule === 'NBA' ? 'NBA' : '国際（FIBA）'}</b></div>`}
     ${choice(h, 'host', 'コート', pick.host, [['me', 'あなたのホーム'], ['you', '相手のホーム']], (v) => re(() => { pick.host = v; dressUp(); }))}<small class="cinfo">${HALL_NAME[court.hall]}・${WOOD_NAME[court.wood]}</small></div>
     <div class="row">${btn('back', 'もどる')}<span class="grow"></span>${btn('go', '試合開始', 'primary')}</div></section>`, h, title, document.querySelector('.bsetup') ? undefined : 'go');
@@ -184,6 +186,20 @@ function ask(q: string, note: string, yes: string, ok: () => void, no: () => voi
 const zoomBy = (d: number) => { settings.zoom = Math.round(Math.min(1, Math.max(0, settings.zoom + d)) * 10) / 10; saveSettings(); };
 const zoomRow = () => `<div class="row vol"><span class="lab">選手の大きさ</span>${btn('z-', '－')}<i style="--v:${settings.zoom * 100}%"></i><b>${Math.round(settings.zoom * 10)}</b>${btn('z+', '＋')}</div>`, zoomH = (re: () => void) => ({ 'z-': () => { zoomBy(-0.1); re(); }, 'z+': () => { zoomBy(0.1); re(); } });
 function choice<T extends string>(h: Record<string, () => void>, id: string, label: string, now: T, opts: [T, string][], set: (v: T) => void) { return `<div class="row"><span class="lab">${label}</span>${opts.map(([v, n]) => { h[`${id}-${v}`] = () => set(v); return btn(`${id}-${v}`, n, v === now ? 'on' : ''); }).join('')}</div>`; }
+/** 試合時間の行。合言葉を入れるまでは1分のまま */
+function minRow(h: Record<string, () => void>, now: number, l: number[], set: (v: number) => void, back: () => void) {
+  if (settings.longer) return choice(h, 'min', '1クォーター', String(now), l.map((n) => [String(n), `${n}分`]), (v) => set(+v));
+  h.time = () => timeWord(back); return `<div class="row"><span class="lab">1クォーター</span><b>${now}分</b>${btn('time', '時間を変える')}</div>`;
+}
+/** 合言葉を入れる画面。合えば、この端末ではずっと時間を選べる */
+function timeWord(back: () => void) {
+  const box = () => document.querySelector<HTMLInputElement>('input[data-in]')!, go = () => {
+    if (isTimeWord(box().value)) { settings.longer = true; saveSettings(); back(); return; }
+    document.querySelector('[data-bad]')!.textContent = 'パスワードが違います。'; box().value = ''; box().focus();
+  };
+  ui.show(`<section class="screen over"><h2>試合時間を変える</h2><p>パスワードを入れると、1クォーターの時間を選べるようになります。</p><form class="row"><input data-in type="text" maxlength="20" aria-label="パスワード" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done"></form><p class="bad" data-bad role="alert"></p><div class="row">${btn('back', 'もどる')}${btn('ok', '決定', 'primary')}</div></section>`, { back, ok: go }, back, 'ok');
+  box().form!.onsubmit = (e) => { e.preventDefault(); go(); }; box().onkeydown = (e) => { if (e.key === 'Escape') back(); }; box().focus();
+}
 function how(back: () => void) {
   const k = (a: Action) => (input.device === 'pad' ? padName(input.bind.pad[a]) : keyName(input.bind.key[a])), t = input.device === 'touch', T = (a: Action, s: string) => (t ? s : `<kbd>${esc(k(a))}</kbd>`), puni = settings.touch === 'puni', ab = settings.touch === 'act', n = (g: string, b: string) => (puni ? g : ab && b === 'ドリブル' ? '［ダッシュ］をはじく' : `［${ab && b === '呼ぶ' ? '壁を呼ぶ' : b}］`);
   ui.show(`<section class="screen over"><h2>遊び方</h2><div class="list howto"><h3>シュート</h3><p>${T('shoot', n('右側を長押し', 'シュート'))}を押すと構えて跳び、離すと打ちます。目盛りの<b class="y">黄色の線</b>で離すと入りやすくなります。守備が近い、遠い、疲れているときは入りにくくなります。押してすぐ離すとシュートのふりになり、その後はもうドリブルできません。</p><p>${t ? 'ダッシュ' : T('dash', '')}でゴールへ向かいながら打つと、レイアップやダンクになります。</p>
@@ -300,8 +316,8 @@ function begin(c: Comp, m: Match | null, k?: Club, T = team, auto = false) {
   }
   hud.wipe(); ui.clear(); stopShow(); rec.reset(); setTimeout(() => { game = { c, done: false, club: k }; drill = null; homeSide = mine ? 0 : 1; enter(m ?? new Match(o), !!m); }, 240);
 }
-const club = new ClubUI({ ui, title, ask, choice, crest, roster: () => roster, pickTeam: (now, ok, back) => pickTeam('任されるチーム', now, '', ok, back), start: () => pick.me, play: (k, m, T) => begin(k.comp!, m, k, T), watch: (k, m, T) => begin(k.comp!, m, k, T, true) });
-const cs = { pool: 'NBA' as PoolId, n: { cup: 8, league: 8 }, best: 1 as Best, laps: 1 as 1 | 2, po: 4 as 0 | 2 | 4 | 8, min: 3, rule: 'NBA' as RuleId, seeded: false, own: null as string[] | null };
+const club = new ClubUI({ ui, title, ask, choice, minRow, crest, roster: () => roster, pickTeam: (now, ok, back) => pickTeam('任されるチーム', now, '', ok, back), start: () => pick.me, play: (k, m, T) => begin(k.comp!, m, k, T), watch: (k, m, T) => begin(k.comp!, m, k, T, true) });
+const cs = { pool: 'NBA' as PoolId, n: { cup: 8, league: 8 }, best: 1 as Best, laps: 1 as 1 | 2, po: 4 as 0 | 2 | 4 | 8, min: 1, rule: 'NBA' as RuleId, seeded: false, own: null as string[] | null };
 const poolOf = (p: PoolId) => roster.filter((t) => inPool(t, p));
 function compSetup(kind: CompKind) {
   const h: Record<string, () => void> = { back: title }, re = () => compSetup(kind), my = team(pick.me); if (!inPool(my, cs.pool)) cs.pool = my.league === 'NEXT' ? 'B' : my.league;
@@ -315,7 +331,7 @@ function compSetup(kind: CompKind) {
     ${C('pool', '参加するリーグ', cs.pool, POOLS, (v) => { cs.pool = v; cs.own = null; if (!inPool(my, v)) { pick.me = poolOf(v)[0].id; if (pick.you === pick.me) pick.you = roster.find((t) => t.id !== pick.me)!.id; keep(); } })}${C('n', 'チームの数', n, sizes.map((v) => [v, `${v}`]), (v) => { cs.n[kind] = v; cs.own = null; })}
     <div class="row"><span class="lab">参加チーム</span>${btn('rnd', 'おまかせ', cs.own ? '' : 'on')}${btn('own', '自分で選ぶ', cs.own ? 'on' : '')}</div>
     ${kind === 'league' ? C('laps', '対戦', cs.laps, [[1, '1回ずつ'], [2, '2回ずつ']], (v) => { cs.laps = v; }) + C('po', 'プレーオフ', cs.po, ([[0, 'なし'], [2, '上位2'], [4, '上位4'], [8, '上位8']] as [0 | 2 | 4 | 8, string][]).filter(([v]) => v < n), (v) => { cs.po = v; }) : C('seed', '組み合わせ', cs.seeded ? 'y' : 'n', [['n', '抽選'], ['y', '強さの順']], (v) => { cs.seeded = v === 'y'; })}
-    ${kind === 'cup' || cs.po ? C('best', kind === 'cup' ? '勝ち抜け' : 'プレーオフ形式', cs.best, bests, (v) => { cs.best = v; }) : ''}${C('min', '1クォーター', cs.min, [[1, '1分'], [3, '3分'], [5, '5分'], [10, '10分'], [12, '12分']], (v) => { cs.min = v; })}${cs.pool === 'ALL' ? C('rule', 'NBA対Bリーグ', cs.rule, [['NBA', 'NBAルール'], ['FIBA', '国際ルール']], (v) => { cs.rule = v; }) : ''}
+    ${kind === 'cup' || cs.po ? C('best', kind === 'cup' ? '勝ち抜け' : 'プレーオフ形式', cs.best, bests, (v) => { cs.best = v; }) : ''}${minRow(h, cs.min, MINS, (v) => { cs.min = v; re(); }, re)}${cs.pool === 'ALL' ? C('rule', 'NBA対Bリーグ', cs.rule, [['NBA', 'NBAルール'], ['FIBA', '国際ルール']], (v) => { cs.rule = v; }) : ''}
     ${C('skill', '強さ', settings.skill, SKILLS, (v) => { settings.skill = v; saveSettings(); })}</div><div class="row">${btn('back', 'もどる')}${btn('go', 'この内容で始める', 'primary')}</div></section>`, h, title, document.querySelector('.csetup') ? undefined : 'go');
 }
 /** 参加するチームを自分で選ぶ */
@@ -365,7 +381,7 @@ function drillPause() {
 const netEl = document.getElementById('net')!;
 let shown = false, waitWas = false, stall = 0, pace = 1 / 60;
 const online = new Online({
-  ui, title, ask, choice, start: startNet, lost: netLost, pickTeam: (now, ok, back) => pickTeam('あなたのチーム', now, '', ok, back, now.league, TEAMS),
+  ui, title, ask, minRow, choice, start: startNet, lost: netLost, pickTeam: (now, ok, back) => pickTeam('あなたのチーム', now, '', ok, back, now.league, TEAMS),
   card: (side, who, t, kit) => card(side, who, t, kit, side === 'me' ? 'me' : '', ''), court: (t) => { const c = courtOf(t); return `${HALL_NAME[c.hall]}・${WOOD_NAME[c.wood]}`; },
 });
 online.mine = pick.me;

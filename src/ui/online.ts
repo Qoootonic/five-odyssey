@@ -12,6 +12,7 @@ export interface NetStart { n: number; seed: number; teams: [TeamData, TeamData]
 export interface OnlineDeps {
   ui: Nav; title: () => void; ask: (q: string, note: string, yes: string, ok: () => void, no: () => void) => void;
   choice: <T extends string>(h: H, id: string, label: string, now: T, opts: [T, string][], set: (v: T) => void) => string;
+  minRow: (h: H, now: number, l: number[], set: (v: number) => void, back: () => void) => string;
   pickTeam: (now: TeamData, ok: (t: TeamData) => void, back: () => void) => void;
   card: (side: 'me' | 'you', who: string, t: TeamData, kit: 0 | 1) => string;
   court: (t: TeamData) => string;
@@ -126,7 +127,7 @@ export class Online {
     const [p, q] = host ? [a, b] : [b, a], kits = netKits(p, q, o.court), rule = ruleOf(p, q, o), mixed = (a.league === 'NBA') !== (b.league === 'NBA'), RN = { NBA: 'NBA', FIBA: '国際（FIBA）' };
     const same = this.other === __NET__, ok = this.ready[this.me], home = o.court === this.me ? 'あなた' : '相手', info = d.court(o.court ? q : p);
     d.ui.show(`<section class="screen setup bsetup lobby"><div class="head"><h2>オンライン対戦</h2><span class="grow">部屋 ${l.code}　${this.status}</span></div><div class="versus2">${d.card('me', `あなた（${ok ? '準備OK' : '押すと変更'}）`, a, kits[this.me])}<b class="vsx">VS</b>${d.card('you', `相手（${!l.peer && !l.direct ? '接続待ち' : this.ready[this.you] ? '準備OK' : '準備中'}）`, b, kits[this.you])}</div>
-      <div class="row opts">${!same ? '<p class="notes warn">2台のゲームの版が違います。両方とも、ゲームを一度閉じて開き直してください。</p>' : host ? `${d.choice(h, 'min', '1クォーター', String(o.min), MINS.map((n) => [String(n), `${n}分`]), (v) => opt({ min: +v }))}${mixed ? d.choice(h, 'rule', 'ルール', o.rule, [['NBA', RN.NBA], ['FIBA', RN.FIBA]], (v) => opt({ rule: v })) : `<div class="row"><span class="lab">ルール</span><b>${RN[rule]}</b></div>`}${d.choice(h, 'court', 'コート', String(o.court) as '0' | '1', [['0', 'あなたのホーム'], ['1', '相手のホーム']], (v) => opt({ court: +v as TeamId }))}<small class="cinfo">${info}</small>` : `<p class="note">1クォーター${o.min}分　ルールは${RN[rule]}　コートは${home}のホーム（${info}）<br>条件は、部屋を作った人が決めます</p>`}</div>
+      <div class="row opts">${!same ? '<p class="notes warn">2台のゲームの版が違います。両方とも、ゲームを一度閉じて開き直してください。</p>' : host ? `${d.minRow(h, o.min, MINS, (v) => opt({ min: v }), () => this.lobby())}${mixed ? d.choice(h, 'rule', 'ルール', o.rule, [['NBA', RN.NBA], ['FIBA', RN.FIBA]], (v) => opt({ rule: v })) : `<div class="row"><span class="lab">ルール</span><b>${RN[rule]}</b></div>`}${d.choice(h, 'court', 'コート', String(o.court) as '0' | '1', [['0', 'あなたのホーム'], ['1', '相手のホーム']], (v) => opt({ court: +v as TeamId }))}<small class="cinfo">${info}</small>` : `<p class="note">1クォーター${o.min}分　ルールは${RN[rule]}　コートは${home}のホーム（${info}）<br>条件は、部屋を作った人が決めます</p>`}</div>
       <div class="row">${btn('back', '部屋を出る')}<span class="grow"></span>${btn('go', ok ? '準備を取り消す' : '準備OK', 'primary', !same)}</div></section>`, h, back, document.querySelector('.bsetup.lobby') ? undefined : 'go');
   }
   private async share() {

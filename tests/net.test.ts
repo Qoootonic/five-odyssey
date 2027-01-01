@@ -113,7 +113,7 @@ describe('オンライン対戦', () => {
 
 describe('部屋の条件', () => {
   it('おかしな値は受け取らず、使える値にする', () => {
-    expect(cleanOpts({ min: 9999, rule: '<b>', court: 7 })).toEqual({ min: 3, rule: 'NBA', court: 0 }); expect(cleanOpts(null).min).toBe(3); expect(cleanOpts({ min: 5, rule: 'FIBA', court: 1 })).toEqual({ min: 5, rule: 'FIBA', court: 1 });
+    expect(cleanOpts({ min: 9999, rule: '<b>', court: 7 })).toEqual({ min: 1, rule: 'NBA', court: 0 }); expect(cleanOpts(null).min).toBe(1); expect(cleanOpts({ min: 5, rule: 'FIBA', court: 1 })).toEqual({ min: 5, rule: 'FIBA', court: 1 });
     expect(findTeam('constructor')).toBeNull(); expect(findTeam({})).toBeNull();
   });
   it('同じリーグならルールは決まり、混ざったときだけ選べる。同じチーム同士でもユニフォームは分かれる', () => {

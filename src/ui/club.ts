@@ -13,6 +13,7 @@ type H = Record<string, () => void>;
 export interface ClubDeps {
   ui: Nav; title: () => void; ask: (q: string, note: string, yes: string, ok: () => void, no: () => void) => void;
   choice: <T extends string>(h: H, id: string, label: string, now: T, opts: [T, string][], set: (v: T) => void) => string;
+  minRow: (h: H, now: number, l: number[], set: (v: number) => void, back: () => void) => string;
   crest: (t: TeamData) => string; roster: () => TeamData[]; pickTeam: (now: TeamData, ok: (t: TeamData) => void, back: () => void) => void; start: () => string;
   play: (c: Club, m: Match | null, team: (id: string) => TeamData) => void;
   /** 自動で決めて、ハイライトを見せる */
@@ -28,7 +29,7 @@ const room = (d: number) => (d >= 7 ? '◎' : d >= 3 ? '○' : d >= 1 ? '△' : 
 /** 経営モードの画面 */
 export class ClubUI {
   private d: ClubDeps; private c: Club | null = null; private tab = 'home'; private sub = 'fa'; private gsub = 'tbl'; private moving = 0; private you = ''; private give: number[] = []; private get: number[] = []; private yrs = 2; private sort = 'ovr';
-  private set = { me: '', n: 8, laps: 2 as 1 | 2, min: 3 };
+  private set = { me: '', n: 8, laps: 2 as 1 | 2, min: 1 };
   constructor(d: ClubDeps) { this.d = d; }
   private show(html: string, h: H, back: () => void, first?: string) { this.d.ui.show(html, h, back, first); }
   private name(p: CP) { return K.nameOf(p, this.d.roster()); }
@@ -48,7 +49,7 @@ export class ClubUI {
     h.me = () => this.d.pickTeam(my, (t) => { s.me = t.id; re(); }, re); h.go = () => { dropComp('club'); this.c = K.newClub({ me: s.me, n: s.n, min: s.min, seed: (Math.random() * 1e9) | 0 }); this.c.laps = s.laps; this.tab = 'home'; this.act(() => {}); };
     this.show(`<section class="screen over csetup"><div class="head"><h2>経営モード</h2><span class="grow"></span><small>1年に${(s.n - 1) * s.laps}試合＋プレーオフ</small></div><div class="panel conf"><p>チームを任され、年俸の上限の中で強くしていきます。試合は自分で遊んでも、自動で決めてハイライトだけ見てもかまいません。</p><div class="row"><span class="lab">チーム</span>${btn('me', `<span class="mine">${this.d.crest(my)}${esc(my.name)}</span>`)}</div>
       ${this.d.choice(h, 'n', 'チームの数', String(s.n), sizes.map((n) => [String(n), String(n)]), (v) => { s.n = +v; if (s.n > 8) s.laps = 1; re(); })}${this.d.choice(h, 'laps', '対戦', String(s.laps), [['1', '1回ずつ'], ['2', '2回ずつ']], (v) => { s.laps = v === '2' ? 2 : 1; re(); })}
-      ${this.d.choice(h, 'min', '1クォーター', String(s.min), [['1', '1分'], ['3', '3分'], ['5', '5分'], ['10', '10分']], (v) => { s.min = +v; re(); })}${this.d.choice(h, 'skill', '相手の強さ', settings.skill, SKILL, (v) => { settings.skill = v; saveSettings(); re(); })}
+      ${this.d.minRow(h, s.min, [1, 3, 5, 10], (v) => { s.min = v; re(); }, re)}${this.d.choice(h, 'skill', '相手の強さ', settings.skill, SKILL, (v) => { settings.skill = v; saveSettings(); re(); })}
       <p>お金、年齢、契約はこのゲームのための設定で、本物とは関係ありません。</p></div><div class="row">${btn('back', 'もどる')}${btn('go', 'この内容で始める', 'primary')}</div></section>`, h, this.d.title, document.querySelector('.csetup') ? undefined : 'go');
   }
 

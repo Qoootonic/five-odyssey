@@ -8,7 +8,7 @@ const pickOf = <T,>(v: unknown, l: readonly T[], d: T): T => (l.includes(v as T)
 export const MINS = [1, 3, 5, 10, 12], RULES: RuleId[] = ['NBA', 'FIBA'];
 
 /** 相手から届いた条件を、使える値だけにする */
-export const cleanOpts = (o: Partial<Record<keyof NetOpts, unknown>> | null | undefined): NetOpts => ({ min: pickOf(o?.min, MINS, 3), rule: pickOf(o?.rule, RULES, 'NBA'), court: pickOf(o?.court, [0, 1] as const, 0) });
+export const cleanOpts = (o: Partial<Record<keyof NetOpts, unknown>> | null | undefined): NetOpts => ({ min: pickOf(o?.min, MINS, 1), rule: pickOf(o?.rule, RULES, 'NBA'), court: pickOf(o?.court, [0, 1] as const, 0) });
 /** 混ざった対戦のときだけルールを選べる */
 export const ruleOf = (a: TeamData, b: TeamData, o: NetOpts): RuleId => ((a.league === 'NBA') !== (b.league === 'NBA') ? o.rule : a.league === 'NBA' ? 'NBA' : 'FIBA');
 /** ホームの側を優先して、色の離れたユニフォームを選ぶ */
