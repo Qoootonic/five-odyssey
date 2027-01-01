@@ -58,6 +58,9 @@ try {
   g = await open(u, OFF, mine, from); await until(() => asked > 0); await wait(1500); must(asked === 1 && cur() === sha(now) && !existsSync(`${mine}.new`), '中身が合わないファイルは取り込まない'); await g.close();
   said = sha(next); g = await open(u, OFF, mine, from); must(await until(() => cur() === said), '新しいEXEに自動で入れ替わる'); await wait(500); must(await g.page.evaluate(() => window.fiveUpdated === true), '入れ替わったことが画面に伝わる'); await g.close();
   asked = 0; g = await open(u, OFF, mine, from); await wait(7000); must(asked === 0 && cur() === said && !existsSync(`${mine}.old`) && !existsSync(`${u}\\FiveOdyssey\\old`), '新しいEXEで開き、同じ版は取り直さず、古いEXEも片付く'); await g.close();
+  // 本物の公開版からも取り込めるか（いまのEXEは1文字足してあるので、公開版とは違う）
+  const pub2 = JSON.parse(await (await fetch('https://five-odyssey.qoootonic.workers.dev/download/version.json')).text()).sha256;
+  g = await open(u, '', mine, ''); must(await until(() => cur() === pub2), '公開版から取り込んで入れ替わる'); await g.close();
 } catch (e) { console.log(`::error::${String(e.message).replace(/\n/g, ' ').slice(0, 600)}`); process.exitCode = 1; }
 console.log(`::notice::${notes.join(' ／ ')}`);
 process.exit();
